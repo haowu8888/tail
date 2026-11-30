@@ -1,0 +1,62 @@
+.itinerary-panel, .map-panel { min-width: 0; }
+.map-toolbar span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-toolbar .ghost-btn { flex-shrink: 0; min-height: 36px; font-size: 13px; }
+button:disabled { cursor: wait; opacity: 0.6; }
+.workspace { scroll-margin-top: 72px; }
+.view-switch { display: none; }
+
+@media (max-width: 1100px) {
+  .result-head { flex-direction: column; }
+  .export-actions { justify-content: flex-start; max-width: none; }
+}
+
+@media (max-width: 900px) {
+  .planner-panel, .preference-grid, .workspace { grid-template-columns: 1fr; }
+  .preference-grid { grid-template-columns: repeat(2, 1fr); }
+  .preference-grid label:last-child { grid-column: 1 / -1; }
+  .workspace { padding-top: 18px; }
+  .map-panel { position: relative; top: auto; height: calc(100dvh - 160px); min-height: 420px; }
+  .steps { grid-template-columns: repeat(2, 1fr); }
+  .view-switch {
+    position: sticky;
+    top: 80px;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel-solid);
+    box-shadow: var(--shadow-soft);
+  }
+  .view-switch button { min-height: 40px; border: 0; border-radius: 999px; color: var(--muted); background: transparent; font-weight: 900; }
+  .view-switch [aria-selected="true"] { color: #fff; background: var(--brand-dark); }
+  .workspace[data-view="list"] .map-panel, .workspace[data-view="map"] .itinerary-panel { display: none; }
+}
+
+@media (max-width: 520px) {
+  .topbar { height: 64px; padding-inline: 12px; }
+  .workspace { scroll-margin-top: 64px; padding-inline: 12px; }
+  .view-switch { top: 72px; }
+  .brand small { display: none; }
+  .hero { padding: 96px 14px 28px; }
+  .planner-panel { border-radius: 20px; }
+  .itinerary-panel { padding: 16px 14px 20px; }
+  .day-tabs { margin-inline: -14px; padding-inline: 14px; }
+  .itinerary-panel, .map-panel { border-radius: 18px; min-height: auto; }
+  .map-toolbar { font-size: 12px; }
+  .poi-list { grid-template-columns: 1fr; gap: 2px; }
+  .poi-list dd { margin-bottom: 8px; }
+  .poi-dialog-body { padding: 16px; }
+}
+
+@media print {
+  .topbar, .hero, .map-panel, .view-switch, .day-tabs, .drawer, .drawer-scrim, .export-actions, .spot-actions, .alt-row, .poi-thumbs, .poi-more, .steps, .status-card { display: none !important; }
+  body { background: #fff; color: #111; }
+  .workspace { display: block; padding: 0; }
+  .itinerary-panel { display: block !important; box-shadow: none; border: 0; padding: 0; }
+  .timeline [hidden] { display: grid !important; }
+  .timeline .day-heading[hidden] { display: flex !important; }
+  .spot-card { break-inside: avoid; }
+}

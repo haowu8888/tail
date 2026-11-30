@@ -1,0 +1,377 @@
+(function (root) {
+    'use strict';
+
+    const PERIODS = Object.freeze(['上午', '下午', '晚上']);
+    const DEFAULT_TIMES = Object.freeze({ '上午': '09:00', '下午': '14:00', '晚上': '19:00' });
+    const ALTERNATIVE_LIMIT = 3;
+    const JSON_ERROR_PREVIEW_LENGTH = 80;
+    const LATITUDE_LIMIT = 90;
+    const LONGITUDE_LIMIT = 180;
+    const EARTH_RADIUS_KM = 6371;
+    const DISTANCE_PRECISION = 10;
+    const LONG_JUMP_KM = 120;
+    const HALF_CIRCLE_DEGREES = 180;
+    const TIPS_TEXT_LENGTH = 60;
+    const TIPS_ITEM_LIMIT = 4;
+    const COST_LIMIT = 100000;
+
+    function forceExtractJSON(rawValue) {
+        const rawText = String(rawValue || '');
+        const cleanText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
+        try {
+            return JSON.parse(cleanText);
+        } catch (firstError) {
+            const objectStart = cleanText.indexOf('{');
+            const arrayStart = cleanText.indexOf('[');
+            const startsWithObject = objectStart !== -1 && (arrayStart === -1 || objectStart < arrayStart);
+            const first = startsWithObject ? objectStart : arrayStart;
+            const last = startsWithObject ? cleanText.lastIndexOf('}') : cleanText.lastIndexOf(']');
+            if (first === -1 || last === -1 || last <= first) {
+                throw new Error(`AI 没有返回可解析 JSON：${cleanText.slice(0, JSON_ERROR_PREVIEW_LENGTH)}`);
+            }
+            try {
+                return JSON.parse(cleanText.slice(first, last + 1));
+            } catch (secondError) {
+                throw new Error(`AI JSON 破损：${secondError.message}`);
+            }
+        }
+    }
+
+    function normalizeDay(day) {
+        const match = String(day || '').trim().match(/\d+/);
+        if (match && Number(match[0]) > 0) return '第' + Number(match[0]) + '天';
+        throw new TypeError('景点日期缺失或无效');
+    }
+
+    function normalizePeriod(period) {
+        const text = String(period || '').trim();
+        const matched = PERIODS.find(item => text.includes(item));
+        if (matched) return matched;
+        const english = { morning: '上午', afternoon: '下午', evening: '晚上' };
+        if (english[text.toLowerCase()]) return english[text.toLowerCase()];
+        throw new TypeError('景点时段缺失或无效');
+    }
+
+    function normalizeItinerary(rawSpots) {
+        const spots = Array.isArray(rawSpots) ? rawSpots : rawSpots?.spots;
+        if (!Array.isArray(spots)) {
+            throw new Error('AI JSON 中没有找到行程数组');
+        }
+        return spots.map((spot, index) => {
+            const period = normalizePeriod(spot.period);
+            return {
+                day: normalizeDay(spot.day),
+                period,
+                time: String(spot.time || DEFAULT_TIMES[period]).trim(),
+                name: String(spot.name || '未知景点').trim(),
+                lat: normalizeCoordinate(spot.lat),
+                lng: normalizeCoordinate(spot.lng),
+                tag: String(spot.tag || '景点').trim(),
+                icon: String(spot.icon || '📍').trim(),
+                desc: String(spot.desc || '').trim(),
+                alts: Array.isArray(spot.alts) ? spot.alts.map(String).filter(Boolean).slice(0, ALTERNATIVE_LIMIT) : [],
+                sources: cloneSources(spot.sources),
+                cost: normalizeSpotCost(spot.cost),
+                costNote: String(spot.costNote || '').trim().slice(0, TIPS_TEXT_LENGTH),
+                tips: normalizeSpotTips(spot.tips)
+            };
+        });
+    }
+
+    // 人均花费（元）：数字或 "60元"、"免费" 这类文本；拿不到时为 null，不当成 0
+    function normalizeSpotCost(value) {
+        if (value === null || value === undefined || value === '') return null;
+        if (typeof value === 'string' && /免费|不要钱|无需门票/.test(value)) return 0;
+        const cost = typeof value === 'number' ? value : Number(String(value).replace(/[,，]/g, '').match(/\d+(\.\d+)?/)?.[0]);
+        return Number.isFinite(cost) && cost >= 0 && cost <= COST_LIMIT ? Math.round(cost) : null;
+    }
+
+    // 游玩参考：模型整理的亮点和注意事项，没有可用内容时为 null
+    function normalizeSpotTips(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+        const text = item => typeof item === 'string' ? item.trim().slice(0, TIPS_TEXT_LENGTH) : '';
+        const list = items => (Array.isArray(items) ? items : []).map(text).filter(Boolean).slice(0, TIPS_ITEM_LIMIT);
+        const tips = {
+            summary: text(value.summary),
+            highlights: list(value.highlights),
+            tips: list(value.tips),
+            duration: text(value.duration),
+            bestTime: text(value.bestTime),
+            suitable: text(value.suitable)
+        };
+        return tips.summary || tips.highlights.length || tips.tips.length ? tips : null;
+    }
+
+    function amapCost(spot) {
+        const amap = (spot.sources || []).find(source => source.id === 'amap');
+        return normalizeSpotCost(amap?.detail?.cost || amap?.cost);
+    }
+
+    // 人均费用估算：景点门票/消费（模型估算，缺失时用高德人均）+ 住宿（天数-1 晚）+ 每日餐饮和市内交通
+    function estimateBudget(trip) {
+        const spots = normalizeItinerary(trip?.spots || []);
+        const basis = trip?.costBasis && typeof trip.costBasis === 'object' ? trip.costBasis : {};
+        const days = Math.max(1, Number(trip?.days) || 1);
+        const nights = days - 1;
+        const daily = key => normalizeSpotCost(basis[key]);
+        const priced = spots.map(spot => ({ name: spot.name, cost: spot.cost ?? amapCost(spot) }));
+        const known = priced.filter(item => item.cost !== null);
+        const hasBasis = ['hotel', 'food', 'transport'].some(key => daily(key) !== null);
+        if (!known.length && !hasBasis) return null;
+        const tickets = known.reduce((sum, item) => sum + item.cost, 0);
+        const stayPrices = normalizeStays(trip?.stays).map(stay => stay.price).filter(price => price !== null);
+        // 每晚都有住宿建议价时按建议价算，否则按当地每日住宿参考价
+        const hotel = nights && stayPrices.length === nights
+            ? stayPrices.reduce((sum, price) => sum + price, 0)
+            : (daily('hotel') || 0) * nights;
+        const food = (daily('food') || 0) * days;
+        const transport = (daily('transport') || 0) * days;
+        return {
+            total: tickets + hotel + food + transport,
+            tickets,
+            hotel,
+            food,
+            transport,
+            days,
+            nights,
+            unpriced: priced.filter(item => item.cost === null).map(item => item.name)
+        };
+    }
+
+    // 住宿建议：第 N 天晚上住哪片区域
+    function normalizeStays(value) {
+        return (Array.isArray(value) ? value : []).map(stay => {
+            if (!stay || typeof stay !== 'object') return null;
+            let day;
+            try { day = normalizeDay(stay.day); } catch { return null; }
+            const area = String(stay.area || '').trim().slice(0, TIPS_TEXT_LENGTH);
+            if (!area) return null;
+            return { day, area, reason: String(stay.reason || '').trim().slice(0, TIPS_TEXT_LENGTH), price: normalizeSpotCost(stay.price) };
+        }).filter(Boolean);
+    }
+
+    function legKey(from, to) {
+        return `${from.name}→${to.name}`;
+    }
+
+    // 同一天相邻两站组成一段路，天与天之间不算
+    function travelPairs(spots) {
+        const sorted = sortItinerary(spots).filter(isValidCoordinate);
+        return sorted.slice(1).map((to, index) => ({ from: sorted[index], to })).filter(pair => pair.from.day === pair.to.day)
+            .map(({ from, to }) => ({ key: legKey(from, to), day: to.day, from: { name: from.name, lat: from.lat, lng: from.lng }, to: { name: to.name, lat: to.lat, lng: to.lng } }));
+    }
+
+    function formatMinutes(minutes) {
+        if (minutes < 60) return `${minutes} 分钟`;
+        const rest = minutes % 60;
+        return `${Math.floor(minutes / 60)} 小时${rest ? ` ${rest} 分` : ''}`;
+    }
+
+    function normalizeCoordinate(value) {
+        if (typeof value === 'number') return value;
+        if (typeof value === 'string' && value.trim()) return Number(value);
+        return NaN;
+    }
+
+    function cloneSources(sources = []) {
+        if (!Array.isArray(sources) || sources.some(source => !source || typeof source !== 'object' || Array.isArray(source))) {
+            throw new TypeError('景点来源必须是对象数组');
+        }
+        return sources.map(source => {
+            if (source.href) {
+                const url = new URL(source.href);
+                if (!['http:', 'https:'].includes(url.protocol)) throw new TypeError('来源链接必须使用 HTTP 或 HTTPS');
+            }
+            return { ...source };
+        });
+    }
+
+    function expectedSlots(days) {
+        return Array.from({ length: Number(days) || 0 }, (_, dayIndex) => {
+            return PERIODS.map(period => ({ day: `第${dayIndex + 1}天`, period }));
+        }).flat();
+    }
+
+    function makeSlotKey(slot) {
+        return `${slot.day}|${slot.period}`;
+    }
+
+    function getDayNumber(day) {
+        const match = String(day || '').match(/\d+/);
+        return match ? Number(match[0]) : Number.MAX_SAFE_INTEGER;
+    }
+
+    function getPeriodRank(period) {
+        const rank = PERIODS.findIndex(item => String(period || '').includes(item));
+        return rank === -1 ? PERIODS.length : rank;
+    }
+
+    function sortItinerary(spots) {
+        return normalizeItinerary(spots).sort((left, right) => {
+            const dayDelta = getDayNumber(left.day) - getDayNumber(right.day);
+            if (dayDelta !== 0) return dayDelta;
+            const periodDelta = getPeriodRank(left.period) - getPeriodRank(right.period);
+            if (periodDelta !== 0) return periodDelta;
+            return String(left.time).localeCompare(String(right.time), 'zh-CN');
+        });
+    }
+
+    function validateItinerary(spots, days) {
+        const normalized = normalizeItinerary(spots);
+        const validSpots = normalized.filter(spot => spot.name && isValidCoordinate(spot));
+        const occupied = new Set(validSpots.map(spot => makeSlotKey(spot)));
+        const missingSlots = expectedSlots(days).filter(slot => !occupied.has(makeSlotKey(slot)));
+        return {
+            isComplete: missingSlots.length === 0,
+            expectedCount: expectedSlots(days).length,
+            actualCount: validSpots.length,
+            missingSlots,
+            validSpots
+        };
+    }
+
+    function auditItineraryQuality(spots) {
+        const normalized = normalizeItinerary(spots);
+        const invalidCoordinates = normalized.filter(spot => !isValidCoordinate(spot));
+        const duplicateNames = findDuplicateNames(normalized);
+        const longJumps = findLongJumps(normalized);
+        return {
+            isReliable: invalidCoordinates.length === 0 && duplicateNames.length === 0 && longJumps.length === 0,
+            invalidCoordinates,
+            duplicateNames,
+            longJumps
+        };
+    }
+
+    function isValidCoordinate(spot) {
+        return Number.isFinite(spot.lat) && Number.isFinite(spot.lng)
+            && Math.abs(spot.lat) <= LATITUDE_LIMIT && Math.abs(spot.lng) <= LONGITUDE_LIMIT;
+    }
+
+    function findDuplicateNames(spots) {
+        const counts = new Map();
+        spots.forEach(spot => counts.set(spot.name, (counts.get(spot.name) || 0) + 1));
+        return Array.from(counts).filter(([, count]) => count > 1).map(([name]) => name);
+    }
+
+    function findLongJumps(spots) {
+        const sorted = sortItinerary(spots);
+        return sorted.slice(1).map((spot, index) => {
+            const previous = sorted[index];
+            const km = distanceKm(previous, spot);
+            return { from: previous.name, to: spot.name, km: roundDistance(km), day: spot.day };
+        }).filter(jump => jump.km > LONG_JUMP_KM);
+    }
+
+    function buildRouteSummary(spots) {
+        const normalized = normalizeItinerary(spots);
+        if (normalized.some(spot => !isValidCoordinate(spot))) {
+            throw new TypeError('无法为坐标无效的景点计算路线');
+        }
+        const legs = normalized.slice(1).map((spot, index) => {
+            const previous = normalized[index];
+            return { from: previous.name, to: spot.name, km: roundDistance(distanceKm(previous, spot)), mode: 'estimated' };
+        });
+        return {
+            mode: 'estimated',
+            provider: 'local-haversine',
+            totalKm: roundDistance(legs.reduce((sum, leg) => sum + leg.km, 0)),
+            legs
+        };
+    }
+
+    function distanceKm(left, right) {
+        const dLat = toRad(right.lat - left.lat);
+        const dLng = toRad(right.lng - left.lng);
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(left.lat)) * Math.cos(toRad(right.lat)) * Math.sin(dLng / 2) ** 2;
+        // 浮点误差可能令对跖点的 a 略大于 1。
+        const arc = Math.min(1, Math.max(0, a));
+        return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(arc), Math.sqrt(1 - arc));
+    }
+
+    function toRad(value) {
+        return value * Math.PI / HALF_CIRCLE_DEGREES;
+    }
+
+    function roundDistance(value) {
+        return Math.round(value * DISTANCE_PRECISION) / DISTANCE_PRECISION;
+    }
+
+    function describePreferences(preferences) {
+        const prefs = preferences || {};
+        return [
+            `旅行节奏：${prefs.pace || '标准'}`,
+            `预算倾向：${prefs.budget || '均衡'}`,
+            `兴趣主题：${prefs.theme || '经典地标+在地体验'}`,
+            `出行方式：${prefs.transport || '公共交通优先'}`
+        ].join('；');
+    }
+
+    function buildSpotSchema() {
+        return '{"day":"第1天","period":"上午","time":"09:00","name":"景点全称","lat":纬度数字,"lng":经度数字,"tag":"分类","icon":"📍","desc":"20字以内亮点","alts":["同类备选A","同类备选B"]}';
+    }
+
+    // 出发日期和天气预报，例如 ["第1天 小雨 8~14℃"]；下雨的日子让模型多排室内
+    function describeDates(options) {
+        if (!options.startDate) return [];
+        const lines = [`出发日期：${options.startDate}，景点安排要符合当季情况。`];
+        const weather = options.weather || [];
+        if (weather.length) lines.push(`天气预报：${weather.join('；')}。下雨或下雪的日子多安排室内景点。`);
+        return lines;
+    }
+
+    function buildFullPlanPrompt(options) {
+        const { dest, days, preferences } = options;
+        const count = (Number(days) || 1) * PERIODS.length;
+        return [
+            `为【${dest}】规划 ${days} 天旅行路线，必须输出完整 ${count} 个景点。`,
+            `偏好：${describePreferences(preferences)}。`,
+            ...describeDates(options),
+            '硬性规则：每天必须且只能包含上午、下午、晚上各 1 个景点；不要重复景点；坐标必须真实；路线顺序要顺路。',
+            '每个景点必须提供 1 到 3 个同类备选景点放在 alts 数组。',
+            '只能输出严格 JSON 数组，不要 Markdown，不要解释，不要多余文字。',
+            `单项格式：${buildSpotSchema()}`
+        ].join('\n');
+    }
+
+    function buildRepairPrompt(options) {
+        const { dest, preferences, existingSpots, missingSlots } = options;
+        const missingText = missingSlots.map(slot => `${slot.day}${slot.period}`).join('、');
+        const existingText = normalizeItinerary(existingSpots).map(spot => spot.name).join('、');
+        return [
+            `为【${dest}】补全缺失行程，只补这些时段：${missingText}。`,
+            `偏好：${describePreferences(preferences)}。`,
+            `已有景点：${existingText || '暂无'}。`,
+            '不要重复已有景点；每个缺失时段必须返回 1 个景点；坐标必须真实。',
+            '只能输出严格 JSON 数组，不要 Markdown，不要解释，不要多余文字。',
+            `单项格式：${buildSpotSchema()}`
+        ].join('\n');
+    }
+
+    const api = {
+        PERIODS,
+        forceExtractJSON,
+        normalizeItinerary,
+        sortItinerary,
+        validateItinerary,
+        auditItineraryQuality,
+        isValidCoordinate,
+        buildRouteSummary,
+        expectedSlots,
+        buildFullPlanPrompt,
+        buildRepairPrompt,
+        normalizeSpotCost,
+        normalizeSpotTips,
+        normalizeStays,
+        estimateBudget,
+        distanceKm,
+        legKey,
+        travelPairs,
+        formatMinutes
+    };
+
+    root.PlannerCore = api;
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = api;
+    }
+})(typeof window !== 'undefined' ? window : globalThis);

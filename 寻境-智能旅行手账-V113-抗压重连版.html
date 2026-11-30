@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>寻境已升级</title>
+  <style>
+    body {
+      display: grid;
+      min-height: 100vh;
+      place-items: center;
+      margin: 0;
+      background: #f4f1ea;
+      color: #18231f;
+      font-family: "Microsoft YaHei", system-ui, sans-serif;
+    }
+    main {
+      width: min(620px, calc(100vw - 32px));
+      padding: 32px;
+      border: 1px solid rgba(24, 35, 31, .14);
+      border-radius: 24px;
+      background: #fffdf8;
+      box-shadow: 0 24px 70px rgba(24, 35, 31, .16);
+    }
+    h1 { margin: 0 0 12px; font-size: clamp(32px, 6vw, 58px); }
+    p { line-height: 1.8; color: #68736d; }
+    code {
+      display: block;
+      margin-top: 18px;
+      padding: 14px;
+      border-radius: 14px;
+      background: #111917;
+      color: #39d698;
+      white-space: pre-wrap;
+    }
+    a {
+      display: inline-block;
+      margin-top: 18px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      color: #fff;
+      background: #096245;
+      text-decoration: none;
+      font-weight: 900;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>寻境已升级</h1>
+    <p>旧版单文件页面已迁移为“前端静态资源 + Node 后端代理”。这样 API Key 不会再暴露到浏览器里，AI 行程也会经过完整性校验。</p>
+    <code>$env:AI_API_KEY='你的密钥'
+npm.cmd start</code>
+    <a href="http://127.0.0.1:4174/">打开新版寻境</a>
+  </main>
+</body>
+</html>

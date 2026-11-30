@@ -1,0 +1,111 @@
+(function (root) {
+  'use strict';
+
+  const LIGHT_TILES = 'https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
+  const DARK_TILES = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+  let map;
+  let tileLayer;
+  let routeLayers = [];
+  let markers = [];
+  // 每天一种颜色；选“全部”时各天分开画，天与天之间不连线
+  const DAY_COLORS = ['#0f9f6e', '#2f6fdf', '#e07a1f', '#c2417a', '#7a4fd6', '#1c9bb0', '#a8862a'];
+  let pendingFit = false;
+  let onFocus = () => {};
+
+  function init(id, options = {}) {
+    onFocus = options.onFocus || onFocus;
+    if (typeof L === 'undefined') return;
+    map = L.map(id, { zoomControl: false }).setView([35.86166, 104.195397], 4);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    tileLayer = L.tileLayer(currentTiles(), { maxZoom: 19 }).addTo(map);
+  }
+
+  // legs：高德算好的路段（键为“甲→乙”），有就按真实道路画，没有就画直线；步行用虚线
+  function draw(spots, day = 'all', legs = {}) {
+    if (!map || typeof L === 'undefined') return;
+    clear();
+    const groups = new Map();
+    spots.forEach((spot, index) => {
+      if (!PlannerCore.isValidCoordinate(spot)) return;
+      if (!groups.has(spot.day)) groups.set(spot.day, []);
+      groups.get(spot.day).push({ spot, index });
+    });
+    [...groups].forEach(([groupDay, entries]) => {
+      if (day !== 'all' && groupDay !== day) return;
+      const color = dayColor(groupDay);
+      entries.slice(1).forEach(({ spot }, order) => {
+        const from = entries[order].spot;
+        const leg = legs?.[PlannerCore.legKey(from, spot)];
+        const path = leg?.path?.length > 1 ? [[from.lat, from.lng], ...leg.path, [spot.lat, spot.lng]] : [[from.lat, from.lng], [spot.lat, spot.lng]];
+        const style = { color, weight: 4, opacity: 0.86, ...(leg ? {} : { opacity: 0.55 }), ...(leg?.mode === 'walk' || !leg ? { dashArray: '6 8' } : {}) };
+        routeLayers.push(L.polyline(path, style).addTo(map));
+      });
+      if (entries.length === 1) routeLayers.push(L.polyline([[entries[0].spot.lat, entries[0].spot.lng]], { color }).addTo(map));
+      entries.forEach(({ spot, index }, order) => addMarker(spot, index, order + 1, color));
+    });
+    if (!routeLayers.length) return;
+    pendingFit = map.getContainer().offsetWidth === 0;
+    if (!pendingFit) fitRoute();
+    setTimeout(() => map.invalidateSize(), 120);
+  }
+
+  function dayColor(day) {
+    const number = Number(String(day || '').match(/\d+/)?.[0] || 1);
+    return DAY_COLORS[(number - 1) % DAY_COLORS.length];
+  }
+
+  function fitRoute() {
+    const bounds = routeLayers.reduce((all, layer) => all.extend(layer.getBounds()), L.latLngBounds([]));
+    map.fitBounds(bounds, { padding: [42, 42], maxZoom: 15 });
+  }
+
+  // 容器从隐藏切到可见后重新计算尺寸；隐藏时绘制的路线在这里补一次聚焦
+  function refresh() {
+    if (!map) return;
+    map.invalidateSize();
+    if (pendingFit && routeLayers.length) fitRoute();
+    pendingFit = false;
+  }
+
+  function addMarker(spot, index, order, color) {
+    const icon = L.divIcon({
+      html: `<div class="route-marker" style="background:${color}">${order}</div>`,
+      className: '',
+      iconSize: [30, 30],
+      iconAnchor: [15, 15]
+    });
+    const marker = L.marker([spot.lat, spot.lng], { icon })
+      .bindPopup(`<b>${escapeHTML(spot.name)}</b><br>${escapeHTML(spot.day || '')} ${escapeHTML(spot.period || '')}`)
+      .addTo(map);
+    marker.on('click', () => onFocus(index));
+    markers[index] = marker;
+  }
+
+  function focus(index) {
+    const marker = markers[index];
+    if (!map || !marker) return;
+    map.flyTo(marker.getLatLng(), 15, { animate: true, duration: 0.7 });
+    marker.openPopup();
+  }
+
+  function refreshTheme() {
+    if (tileLayer) tileLayer.setUrl(currentTiles());
+  }
+
+  function currentTiles() {
+    return document.documentElement.classList.contains('dark') ? DARK_TILES : LIGHT_TILES;
+  }
+
+  function clear() {
+    markers.forEach(marker => map.removeLayer(marker));
+    markers = [];
+    routeLayers.forEach(layer => map.removeLayer(layer));
+    routeLayers = [];
+  }
+
+  function escapeHTML(value) {
+    return String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+  }
+
+  root.MapView = { init, draw, focus, refresh, refreshTheme, dayColor };
+})(window);

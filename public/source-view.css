@@ -1,0 +1,241 @@
+.source-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.source-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.source-pill:hover { border-color: var(--brand); }
+
+.source-search { color: var(--brand-dark); }
+.dark .source-search { color: var(--brand); }
+
+.source-unconfigured,
+.source-empty { color: var(--muted); }
+
+.source-error {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--panel-solid));
+}
+
+.source-notice {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 卡片里的高德信息 */
+.poi {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.poi-thumbs, .poi-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  padding-bottom: 4px;
+}
+
+.poi-thumbs .poi-thumb { flex: 0 0 clamp(108px, 30%, 150px); scroll-snap-align: start; }
+
+.poi-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.poi-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform .25s ease;
+}
+
+.poi-thumb:hover img { transform: scale(1.05); }
+
+.poi-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.poi-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.poi-facts span { color: var(--muted); }
+.poi-facts .poi-rating { color: var(--star); }
+.poi-facts .poi-time { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.poi-tags {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.poi-more {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  color: var(--brand-dark);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.dark .poi-more { color: var(--brand); }
+.poi-more::after { content: " ›"; }
+
+/* 详情弹窗 */
+.poi-dialog { width: min(680px, calc(100vw - 24px)); max-height: calc(100vh - 32px); }
+.poi-dialog-body { display: grid; gap: 14px; padding: 20px; }
+.poi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.poi-head h2 { margin-bottom: 4px; font-size: 22px; line-height: 1.3; }
+.poi-sub { margin: 0; color: var(--muted); font-size: 13px; }
+.poi-close { flex-shrink: 0; font-size: 22px; line-height: 1; }
+
+.poi-hero {
+  position: relative;
+  margin: 0;
+  aspect-ratio: 16 / 10;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.poi-hero img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+.poi-hero figcaption {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.5);
+  font-size: 12px;
+}
+
+.poi-strip .poi-thumb { flex: 0 0 84px; scroll-snap-align: start; }
+.poi-strip .poi-thumb[aria-current="true"] { box-shadow: 0 0 0 2px var(--brand); }
+.poi-strip .poi-thumb[aria-current="false"] img { opacity: 0.72; }
+
+.poi-facts-lg { font-size: 14px; gap: 6px 14px; }
+
+.poi-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.poi-list dt { color: var(--muted); font-weight: 800; }
+.poi-list dd { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+
+.poi-tag-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.poi-tag-list span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.poi-links { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
+.poi-links .source-pill { min-height: 34px; padding: 0 14px; margin-top: 10px; }
+
+/* 游玩参考（AI 整理） */
+.poi-review {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.poi-review-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.poi-review-head h3 { margin: 0; font-size: 16px; }
+.poi-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.poi-review-body { display: grid; gap: 10px; }
+.poi-review-body p { margin: 0; }
+.poi-review-summary { font-size: 15px; font-weight: 800; line-height: 1.6; }
+.poi-review-facts { display: flex; flex-wrap: wrap; gap: 6px; }
+.poi-review-facts span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--panel-solid);
+  font-size: 12px;
+}
+.poi-review-facts b { margin-right: 6px; color: var(--muted); }
+.poi-review-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.55; }
+.poi-review-list li { position: relative; padding-left: 22px; }
+.poi-review-list li::before { position: absolute; left: 0; font-weight: 900; }
+.poi-review-list.good li::before { content: "✓"; color: var(--brand); }
+.poi-review-list.warn li::before { content: "!"; left: 5px; color: var(--accent); }
+.poi-review-note, .poi-review-loading { color: var(--muted); font-size: 12px; }
+.poi-review-error { color: var(--danger); font-size: 13px; }
+
+/* 分享弹窗 */
+.share-preview {
+  min-height: 200px;
+  max-height: min(56vh, 520px);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.share-preview img { display: block; width: 100%; height: auto; }
+.share-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.share-actions button { flex: 1 1 120px; min-height: 40px; }
+.share-note { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 13px; }

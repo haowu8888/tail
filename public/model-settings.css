@@ -1,0 +1,20 @@
+.model-settings {
+  max-width: 1120px;
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel-solid);
+  color: var(--ink);
+}
+.model-settings summary { cursor: pointer; font-weight: 900; }
+.model-settings-grid { display: grid; gap: 12px; margin: 16px 0; }
+.model-settings p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.model-settings-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.model-settings-actions button { padding: 0 16px; }
+#modelSettingsStatus { margin: 12px 0 0; overflow-wrap: anywhere; }
+#modelSettingsStatus.error { color: var(--danger); }
+@media print { .model-settings { display: none; } }
+.model-settings:not([open]) { padding-block: 12px; }
+.model-summary { margin-left: 10px; color: var(--muted); font-size: 12px; font-weight: 700; }
+@media (min-width: 900px) { .model-settings-grid { grid-template-columns: 1fr 1fr; } }
