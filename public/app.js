@@ -2,7 +2,7 @@
   'use strict';
 
   const $ = selector => document.querySelector(selector);
-  const state = { trip: null, edit: null, day: '第1天', busy: false, weather: null };
+  const state = { trip: null, edit: null, day: '第1天', busy: false, weather: null, draftShown: false };
   // 本次打开页面已经请求过的路段，失败的不反复请求
   const requestedLegs = new Set();
   const WEATHER_TTL_MS = 30 * 60_000;
@@ -16,6 +16,7 @@
   function init() {
     bindEvents();
     ModelSettings.init({ api: ApiClient, setStatus });
+    IdeaView.init({ api: ApiClient, onPick: planIdea });
     MapView.init('map', { onFocus: setActiveCard });
     registerServiceWorker();
     tools.loadSharedTrip();
@@ -46,20 +47,34 @@
       return;
     }
     setBusy(true);
+    const stopLoading = Loading.start($('#plannerForm .primary-btn'), '生成中…');
+    $('#planProgress').classList.remove('hidden');
+    state.draftShown = false;
     $('#steps').classList.remove('hidden');
     markSteps([]);
-    setStatus('正在规划', `准备生成 ${input.dest} ${input.days} 天完整行程。`);
+    setStatus('正在规划', `准备生成 ${input.dest} ${input.days} 天完整行程，模型一般要 20～60 秒。`);
     try {
       markSteps(['plan']);
       await ApiClient.streamPlan(input, { progress: handleProgress, result: event => acceptTrip(event.trip) });
-      $('#workspace').scrollIntoView({ behavior: 'smooth' });
+      if (!state.draftShown) $('#workspace').scrollIntoView({ behavior: 'smooth' });
     } catch (err) {
       const missing = err.details?.missingSlots?.map(slot => `${slot.day}${slot.period}`).join('、');
       const detail = missing ? `${err.message} 缺失：${missing}` : translateError(err);
       setStatus('生成失败', detail, true);
     } finally {
+      stopLoading();
+      $('#planProgress').classList.add('hidden');
       setBusy(false);
     }
+  }
+
+  // 推荐卡片“就去这”：带上推荐的天数和主题，直接生成行程
+  function planIdea(idea) {
+    $('#destInput').value = idea.name;
+    if (idea.days) $('#daysInput').value = String(idea.days);
+    if (idea.theme) $('#themeInput').value = idea.theme;
+    $('#workspace').scrollIntoView({ behavior: 'smooth' });
+    generatePlan();
   }
 
   function handleProgress(event) {
@@ -67,6 +82,9 @@
     if (event.step === 'draft' && event.trip) {
       acceptTrip(event.trip, { draft: true });
       setStatus('行程已出，正在补充', event.message || '整理游玩参考和费用');
+      // 初稿一出来就滚到行程区，补充完成后不再打断用户
+      if (!state.draftShown) $('#workspace').scrollIntoView({ behavior: 'smooth' });
+      state.draftShown = true;
       return;
     }
     const steps = ['plan', 'validate', 'repair', 'map'];
@@ -463,6 +481,7 @@
   function setStatus(title, message, isError = false) {
     $('#statusTitle').textContent = title;
     $('#statusText').textContent = message;
+    $('#planProgressText').textContent = message;
     $('#statusCard').classList.toggle('error', isError);
   }
 
@@ -472,8 +491,9 @@
 
   function setBusy(isBusy) {
     state.busy = isBusy;
-    document.querySelectorAll('#plannerForm button, [data-example], .spot-actions button, .alt-row button, [data-action="optimize-order"]').forEach(button => { button.disabled = isBusy; });
+    document.querySelectorAll('#plannerForm button, [data-example], [data-pick], .spot-actions button, .alt-row button, [data-action="optimize-order"]').forEach(button => { button.disabled = isBusy; });
     $('#plannerForm').setAttribute('aria-busy', String(isBusy));
+    $('#statusCard').classList.toggle('busy', isBusy);
   }
 
   function translateError(err) {

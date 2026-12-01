@@ -14,6 +14,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
   <script src="/planner-core.js" defer></script>
   <script src="/api-client.js" defer></script>
+  <script src="/loading.js" defer></script>
   <script src="/storage.js" defer></script>
   <script src="/map-view.js" defer></script>
   <script src="/dianping-cities.js" defer></script>
@@ -23,6 +24,7 @@
   <script src="/trip-tools.js" defer></script>
   <script src="/share-image.js" defer></script>
   <script src="/model-settings.js" defer></script>
+  <script src="/idea-view.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -62,6 +64,10 @@
         </div>
         <p id="modelSettingsStatus" role="status" aria-live="polite">填写接口地址和 API Key 后，点击“获取模型”。</p>
       </details>
+      <div class="mode-switch" role="tablist" aria-label="规划方式">
+        <button type="button" role="tab" data-mode="plan" aria-selected="true">我有目的地</button>
+        <button type="button" role="tab" data-mode="ideas" aria-selected="false">✨ 推荐去哪玩</button>
+      </div>
       <form class="planner-panel" id="plannerForm">
         <label class="field field-main">
           <span>目的地</span>
@@ -81,6 +87,34 @@
         </label>
         <button class="primary-btn" type="submit">生成路线</button>
       </form>
+      <p class="hero-progress hidden" id="planProgress" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="planProgressText"></span></p>
+      <form class="planner-panel ideas-panel hidden" id="ideasForm">
+        <label class="field">
+          <span>从哪出发</span>
+          <input id="originInput" autocomplete="off" placeholder="杭州">
+        </label>
+        <label class="field">
+          <span>玩几天</span>
+          <select id="ideaDaysInput">
+            <option value="1">1 天</option>
+            <option value="2">2 天</option>
+            <option value="3" selected>3 天</option>
+            <option value="4">4 天</option>
+            <option value="5">5 天</option>
+            <option value="6">6 天</option>
+            <option value="7">7 天</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>范围</span>
+          <select id="ideaScopeInput"><option value="any">不限</option><option value="near">周边短途</option><option value="domestic">国内</option><option value="abroad">出境</option></select>
+        </label>
+        <label class="field">
+          <span>想要什么（可选）</span>
+          <input id="wishInput" autocomplete="off" maxlength="100" placeholder="看海、人少、带老人、想吃辣">
+        </label>
+        <button class="primary-btn" type="submit">推荐去哪</button>
+      </form>
 
       <div class="preference-grid" aria-label="旅行偏好">
         <label><span>节奏</span><select id="paceInput"><option>轻松</option><option selected>标准</option><option>特种兵</option></select></label>
@@ -89,6 +123,14 @@
         <label><span>交通</span><select id="transportInput"><option selected>公共交通优先</option><option>步行少一点</option><option>打车优先</option><option>自驾</option></select></label>
         <label><span>出发日期（可选，看天气）</span><input id="dateInput" type="date"></label>
       </div>
+
+      <section class="idea-results hidden" id="ideaResults" aria-live="polite" aria-label="推荐的目的地">
+        <div class="idea-head">
+          <p id="ideaStatus" role="status"></p>
+          <button class="chip-btn hidden" id="moreIdeas" type="button">换一批</button>
+        </div>
+        <div class="idea-grid" id="ideaGrid"></div>
+      </section>
 
       <div class="example-strip" aria-label="示例路线">
         <button type="button" data-example="重庆|3|美食夜景">重庆 3 日夜景美食</button>

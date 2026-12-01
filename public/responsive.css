@@ -12,6 +12,8 @@ button:disabled { cursor: wait; opacity: 0.6; }
 
 @media (max-width: 900px) {
   .planner-panel, .preference-grid, .workspace { grid-template-columns: 1fr; }
+  .ideas-panel { grid-template-columns: 1fr 1fr; }
+  .ideas-panel .field:first-child, .ideas-panel .field:nth-child(4), .ideas-panel .primary-btn { grid-column: 1 / -1; }
   .preference-grid { grid-template-columns: repeat(2, 1fr); }
   .preference-grid label:last-child { grid-column: 1 / -1; }
   .workspace { padding-top: 18px; }
@@ -42,6 +44,8 @@ button:disabled { cursor: wait; opacity: 0.6; }
   .brand small { display: none; }
   .hero { padding: 96px 14px 28px; }
   .planner-panel { border-radius: 20px; }
+  .mode-switch { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .idea-grid { grid-template-columns: 1fr; }
   .itinerary-panel { padding: 16px 14px 20px; }
   .day-tabs { margin-inline: -14px; padding-inline: 14px; }
   .itinerary-panel, .map-panel { border-radius: 18px; min-height: auto; }

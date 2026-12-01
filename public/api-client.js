@@ -95,6 +95,7 @@
     spot: input => requestJSON('/api/spot', postOptions(input)),
     legs: input => requestJSON('/api/legs', postOptions(input)),
     weather: input => requestJSON('/api/weather', postOptions(input)),
+    ideas: input => requestJSON('/api/ideas', postOptions(input)),
     share: trip => requestJSON('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trip }) }),
     loadShare: id => requestJSON(`/api/share/${encodeURIComponent(id)}`),
     hasAmapKey: () => Boolean(getSourceConfig()?.amapKey),

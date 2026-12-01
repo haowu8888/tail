@@ -16,6 +16,7 @@ const { createLegPlanner } = require('./travel-legs.cjs');
 const { createWeather } = require('./weather.cjs');
 const { createShareStore } = require('./share-store.cjs');
 const { createSpotLookup } = require('./spot-lookup.cjs');
+const { createDestinationIdeas, SCOPES } = require('./destination-ideas.cjs');
 const { validateModelSettings, validateSourceSettings, createConfiguredProvider } = require('./model-settings.cjs');
 const { httpError, json, errorResponse } = require('./http-errors.cjs');
 const PlannerCore = require('../../planner-core.js');
@@ -26,6 +27,8 @@ const DEFAULT_DATA_DIR = path.join(ROOT, 'data');
 const MAX_LEG_PAIRS = 40;
 const MAX_DAYS = 7;
 const MAX_PREFERENCE_LENGTH = 40;
+const MAX_WISH_LENGTH = 100;
+const MAX_IDEA_EXCLUDE = 30;
 const DEFAULT_RATE_LIMIT_MAX = 30;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
 const MIME_TYPES = {
@@ -55,12 +58,13 @@ function createApp(options = {}) {
     const weather = createWeather({ amap });
     const buildTrip = createSharedPlans(createPlanService({ config, provider, sourceEnricher, tripGuide: createTripGuide({ provider }), legPlanner, weather }));
     const lookupSpot = createSpotLookup({ provider, sourceEnricher });
+    const suggestIdeas = createDestinationIdeas({ provider, amap, weather, now: options.now });
     const shares = createShareStore({ dir: config.dataDir ? path.join(config.dataDir, 'shares') : path.join(DEFAULT_DATA_DIR, 'shares') });
     const publicDir = normalizePublicDir(config.publicDir);
     const enforceRateLimit = createRateLimiter(config);
     const listModels = createModelLister({ config, fetchImpl: options.fetchImpl || globalThis.fetch });
     const buildTips = createSpotTips({ config, provider });
-    const services = { provider, buildTrip, buildTips, listModels, lookupSpot, legPlanner, weather, shares };
+    const services = { provider, buildTrip, buildTips, listModels, lookupSpot, suggestIdeas, legPlanner, weather, shares };
     const fetch = (request, context = {}) => routeRequest({ request, context, config, services, publicDir, enforceRateLimit });
     function listen(port, callback) {
         return createHttpServer(fetch).listen(port, callback);
@@ -96,6 +100,11 @@ async function routeRequest({ request, context, config, services, publicDir, enf
             enforceRateLimit(context);
             const raw = await readJSON(request);
             return json({ spot: await services.lookupSpot(validateSpotInput(raw), { signal: request.signal }) });
+        }
+        if (pathname === '/api/ideas' && request.method === 'POST') {
+            enforceRateLimit(context);
+            const raw = await readJSON(request);
+            return json(await services.suggestIdeas(validateIdeasInput(raw), { signal: request.signal }));
         }
         if (pathname === '/api/legs' && request.method === 'POST') {
             enforceRateLimit(context);
@@ -223,6 +232,30 @@ function validateSpotInput(raw) {
         modelConfig: validateModelSettings(raw?.modelConfig),
         sourceConfig: validateSourceSettings(raw?.sourceConfig),
         preferences: { budget: clean(raw?.preferences?.budget, '均衡') }
+    };
+}
+
+// 推荐去哪玩：出发地和想法都可选，换一批时带上已推荐过的目的地
+function validateIdeasInput(raw) {
+    const days = Number(raw?.days);
+    if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) throw badRequest(`天数必须是 1 到 ${MAX_DAYS} 的整数`);
+    const startDate = validateDate(raw?.startDate);
+    const exclude = (Array.isArray(raw?.exclude) ? raw.exclude : []).map(name => clean(name, '')).filter(Boolean).slice(0, MAX_IDEA_EXCLUDE);
+    return {
+        origin: clean(raw?.origin, ''),
+        days,
+        ...(startDate ? { startDate } : {}),
+        scope: Object.hasOwn(SCOPES, raw?.scope) ? raw.scope : 'any',
+        wish: String(raw?.wish || '').trim().slice(0, MAX_WISH_LENGTH),
+        exclude,
+        modelConfig: validateModelSettings(raw?.modelConfig),
+        sourceConfig: validateSourceSettings(raw?.sourceConfig),
+        preferences: {
+            pace: clean(raw?.preferences?.pace, '标准'),
+            budget: clean(raw?.preferences?.budget, '均衡'),
+            theme: clean(raw?.preferences?.theme, ''),
+            transport: clean(raw?.preferences?.transport, '公共交通优先')
+        }
     };
 }
 

@@ -1,5 +1,5 @@
-const CACHE_NAME = 'xunjing-v17';
-const ASSETS = ['/', '/styles.css', '/source-view.css', '/responsive.css', '/api-client.js', '/storage.js', '/map-view.js', '/dianping-cities.js', '/source-view.js', '/exporters.js', '/trip-model.js', '/trip-tools.js', '/share-image.js', '/app.js', '/planner-core.js', '/manifest.webmanifest', '/icon.svg', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
+const CACHE_NAME = 'xunjing-v19';
+const ASSETS = ['/', '/styles.css', '/source-view.css', '/responsive.css', '/api-client.js', '/loading.js', '/storage.js', '/map-view.js', '/dianping-cities.js', '/source-view.js', '/exporters.js', '/trip-model.js', '/trip-tools.js', '/share-image.js', '/idea-view.js', '/app.js', '/planner-core.js', '/manifest.webmanifest', '/icon.svg', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll([...ASSETS, '/model-settings.js', '/model-settings.css'])));
