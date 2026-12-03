@@ -135,10 +135,10 @@
 
         <form class="admin-card settings-card" id="pricingForm">
           <h3>积分规则</h3>
-          <p class="muted">每次操作扣的积分，填 0 就是免费。调用失败会自动退回。</p>
+          <p class="muted">每次操作扣的积分，填 0 就是免费；生成行程按天计费（每天积分 × 天数），比如每天 1 积分时 3 天行程扣 3 分。调用失败会自动退回。</p>
           <div class="pricing-grid">
             <label class="field"><span>注册赠送</span><input name="welcome" type="number" min="0" max="10000" required></label>
-            <label class="field"><span>生成行程</span><input name="plan" type="number" min="0" max="10000" required></label>
+            <label class="field"><span>生成行程（每天）</span><input name="plan" type="number" min="0" max="10000" required></label>
             <label class="field"><span>推荐去哪玩</span><input name="ideas" type="number" min="0" max="10000" required></label>
             <label class="field"><span>替换景点</span><input name="spot" type="number" min="0" max="10000" required></label>
             <label class="field"><span>游玩参考</span><input name="tips" type="number" min="0" max="10000" required></label>

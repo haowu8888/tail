@@ -53,6 +53,7 @@
     $('#authForm').addEventListener('submit', submitAuth);
     $('#redeemForm').addEventListener('submit', submitRedeem);
     $('#passwordForm').addEventListener('submit', submitPassword);
+    $('#daysInput')?.addEventListener('change', renderPricing);
   }
 
   function render() {
@@ -67,12 +68,14 @@
     renderPricing();
   }
 
-  // 首屏提示每项操作要多少积分
+  // 首屏提示每项操作要多少积分；生成行程按当前选的天数算
   function renderPricing() {
     const note = $('#costNote');
     const pricing = state.config?.pricing;
     if (!note || !pricing) return;
-    const parts = Object.entries(PRICE_LABELS).filter(([key]) => pricing[key] > 0).map(([key, label]) => `${label} ${pricing[key]} 积分`);
+    const days = Number($('#daysInput')?.value) || 1;
+    const parts = Object.entries(PRICE_LABELS).filter(([key]) => pricing[key] > 0)
+      .map(([key, label]) => key === 'plan' ? `生成 ${days} 天行程 ${pricing.plan * days} 积分` : `${label} ${pricing[key]} 积分`);
     const welcome = !state.user && state.config.welcome > 0 ? `注册送 ${state.config.welcome} 积分` : '';
     note.textContent = [parts.join(' · '), welcome].filter(Boolean).join('，');
     note.classList.toggle('hidden', !note.textContent);
@@ -152,7 +155,8 @@
     buy.href = state.config?.buyUrl || '#';
     buy.classList.toggle('hidden', !state.config?.buyUrl);
     const pricing = state.config?.pricing || {};
-    $('#accountPricing').textContent = Object.entries(PRICE_LABELS).map(([key, label]) => `${label} ${pricing[key] ? `${pricing[key]} 积分` : '免费'}`).join(' · ');
+    $('#accountPricing').textContent = Object.entries(PRICE_LABELS)
+      .map(([key, label]) => `${label} ${pricing[key] ? `${pricing[key]} 积分${key === 'plan' ? '/天' : ''}` : '免费'}`).join(' · ');
     setMessage('#redeemMessage', '');
     setMessage('#passwordMessage', '');
     if (!$('#accountDialog').open) $('#accountDialog').showModal();

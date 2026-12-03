@@ -3,8 +3,8 @@
 const { httpError } = require('./http-errors.cjs');
 const { validateModelSettings, validateSourceSettings } = require('./model-settings.cjs');
 
-// 每次操作扣的积分；0 表示免费
-const DEFAULT_PRICING = { welcome: 10, plan: 2, ideas: 1, spot: 1, tips: 0 };
+// 每次操作扣的积分；0 表示免费。plan 是生成行程每天的价格，实际扣 plan × 天数
+const DEFAULT_PRICING = { welcome: 10, plan: 1, ideas: 1, spot: 1, tips: 0 };
 const PRICING_LIMIT = 10_000;
 const DEFAULT_SITE = { allowRegister: true, buyUrl: '' };
 

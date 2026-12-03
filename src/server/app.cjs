@@ -146,7 +146,7 @@ async function routeRequest({ request, context, config, services, publicDir, enf
         if (isPlan && request.method === 'POST') {
             enforceRateLimit(request, context, user);
             const input = { ...validatePlanInput(await readJSON(request)), ...server };
-            const charge = accounts.charge(user, 'plan', `${input.dest} ${input.days} 天`);
+            const charge = accounts.charge(user, 'plan', `${input.dest} ${input.days} 天`, input.days);
             const charged = (value, options) => refundOnFailure({ accounts, charge, signal: options.signal, run: () => buildTrip(value, options) });
             if (pathname.endsWith('/stream')) return createPlanStream({ input, buildTrip: charged, signal: request.signal });
             const trip = await charged(input, { signal: request.signal });

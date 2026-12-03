@@ -73,6 +73,7 @@
   function planIdea(idea) {
     $('#destInput').value = idea.name;
     if (idea.days) $('#daysInput').value = String(idea.days);
+    $('#daysInput').dispatchEvent(new Event('change'));
     if (idea.theme) $('#themeInput').value = idea.theme;
     $('#workspace').scrollIntoView({ behavior: 'smooth' });
     generatePlan();
@@ -398,6 +399,7 @@
     const [dest, days, theme] = value.split('|');
     $('#destInput').value = dest;
     $('#daysInput').value = days;
+    $('#daysInput').dispatchEvent(new Event('change'));
     $('#themeInput').value = theme;
   }
 

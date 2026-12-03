@@ -118,11 +118,12 @@ function createAccounts({ db, settings, now = () => new Date() }) {
         },
 
         // 先扣后用：调用失败（非用户取消）时由 refund 退回；价格为 0 时不记流水
-        charge(user, action, detail) {
-            const cost = settings.pricing()[action] || 0;
+        // units：按量计费的数量，生成行程是天数（单价按每天算）
+        charge(user, action, detail, units = 1) {
+            const cost = (settings.pricing()[action] || 0) * units;
             if (!cost) return null;
-            const label = ACTION_LABELS[action];
-            const note = `${label}${detail ? `：${detail}` : ''}`;
+            const label = action === 'plan' ? `生成 ${units} 天行程` : ACTION_LABELS[action];
+            const note = `${ACTION_LABELS[action]}${detail ? `：${detail}` : ''}`;
             changePoints(user.id, -cost, 'consume', note, balance => httpError({
                 status: 402, code: 'INSUFFICIENT_POINTS', message: `积分不足：${label}需要 ${cost} 积分，当前 ${balance}`, details: { cost, balance }
             }));

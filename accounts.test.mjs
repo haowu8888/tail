@@ -141,7 +141,7 @@ test('settings expose only key tails; config tells the page prices and readiness
   const config = await (await admin.fetch(new Request('http://local.test/api/config'))).json();
   assert.equal(config.modelReady, true);
   assert.equal(config.amap, true);
-  assert.deepEqual(config.pricing, { plan: 2, ideas: 1, spot: 1, tips: 0 });
+  assert.deepEqual(config.pricing, { plan: 1, ideas: 1, spot: 1, tips: 0 });
 });
 
 test('cross-site writes are rejected and proxy IPs are trusted only from private peers', async () => {
@@ -167,4 +167,19 @@ test('shop link saves separately from the register switch and shows in page conf
   assert.equal(bad.status, 400);
   const cleared = await admin.fetch(jsonRequest('/api/admin/settings/site', { buyUrl: '' }, 'PUT'));
   assert.deepEqual((await cleared.json()).site, { allowRegister: false, buyUrl: '' });
+});
+
+test('plan cost scales with the number of days', async () => {
+  const spots = [1, 2, 3].flatMap(day => ['上午', '下午', '晚上'].map((period, index) => ({ day: `第${day}天`, period, name: `景点${day}-${index}`, lat: 30, lng: 104 })));
+  const provider = { completeJSON: async prompt => (String(prompt).includes('人均花费') ? { spots: [] } : spots) };
+  const app = createApp({ config: { cacheTtlMs: 0 }, provider, providerFactory: () => provider });
+  const admin = await signIn(app, { model: MODEL, pricing: { welcome: 4, plan: 1, ideas: 1, spot: 1, tips: 0 } });
+  const { cookie } = await register(admin, 'user@example.com');
+  const fetch = withCookie(app, cookie);
+  assert.equal((await fetch(jsonRequest('/api/plan', { dest: '成都', days: 3 }))).status, 200);
+  const [entry] = (await (await fetch(new Request('http://local.test/api/me/ledger'))).json()).items;
+  assert.deepEqual([entry.points, entry.balanceAfter, entry.note], [-3, 1, '生成行程：成都 3 天']);
+  const short = await fetch(jsonRequest('/api/plan', { dest: '成都', days: 2 }));
+  assert.equal(short.status, 402);
+  assert.equal((await short.json()).error.message, '积分不足：生成 2 天行程需要 2 积分，当前 1');
 });
