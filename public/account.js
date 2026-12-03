@@ -15,6 +15,7 @@
       else openAuth('login', '登录后才能使用 AI 规划，第一次用请先注册。');
     });
     root.addEventListener('xunjing:points', () => { if (state.user) refresh(); });
+    root.addEventListener('xunjing:insufficient', () => openAccount('积分不够了：输入兑换码充值，或先去店铺购买兑换码。'));
     try {
       state.config = await api.config();
     } catch (error) {
@@ -136,9 +137,13 @@
     render();
   }
 
-  async function openAccount() {
+  async function openAccount(notice = '') {
+    // 重新读站点配置，后台刚改的店铺链接和价格马上生效
+    try { state.config = await api.config(); } catch (error) { console.warn('读取站点配置失败', error); }
     const user = await refresh();
     if (!user) return openAuth('login');
+    $('#accountNotice').textContent = typeof notice === 'string' ? notice : '';
+    $('#accountNotice').classList.toggle('hidden', !$('#accountNotice').textContent);
     $('#accountEmail').textContent = user.email;
     $('#accountRole').textContent = user.role === 'admin' ? '管理员' : '用户';
     $('#accountPoints').textContent = user.points;
@@ -150,7 +155,7 @@
     $('#accountPricing').textContent = Object.entries(PRICE_LABELS).map(([key, label]) => `${label} ${pricing[key] ? `${pricing[key]} 积分` : '免费'}`).join(' · ');
     setMessage('#redeemMessage', '');
     setMessage('#passwordMessage', '');
-    $('#accountDialog').showModal();
+    if (!$('#accountDialog').open) $('#accountDialog').showModal();
     loadLedger();
   }
 

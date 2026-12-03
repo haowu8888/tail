@@ -81,6 +81,13 @@
 
       <section class="admin-panel hidden" data-panel="redeem">
         <div class="panel-head"><h2>兑换码</h2></div>
+        <form class="admin-card settings-card" id="shopForm">
+          <h3>店铺链接 <span class="badge" id="shopState">未设置</span></h3>
+          <p class="muted">用户在这里买兑换码（闲鱼、淘宝、发卡平台等）。设置后，用户的账号窗口和积分不足时都会出现“去店铺购买兑换码”按钮；留空则不显示。</p>
+          <label class="field"><span>店铺或商品链接</span><input id="shopUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://你的店铺或商品链接"></label>
+          <p class="account-message" id="shopMessage" role="status"></p>
+          <div class="form-actions"><button class="primary-btn" type="submit">保存</button></div>
+        </form>
         <form class="admin-card inline-form" id="redeemGenerate">
           <label class="field"><span>每张积分</span><input id="codePoints" type="number" min="1" max="100000" value="20" required></label>
           <label class="field"><span>张数</span><input id="codeCount" type="number" min="1" max="200" value="10" required></label>
@@ -141,9 +148,8 @@
         </form>
 
         <form class="admin-card settings-card" id="siteForm">
-          <h3>注册与充值</h3>
+          <h3>注册</h3>
           <label class="check-row"><input id="allowRegister" type="checkbox"> 开放注册（关闭后只有已有账号能登录）</label>
-          <label class="field"><span>购买兑换码链接（可选，显示在用户的账号窗口里）</span><input id="buyUrl" type="url" placeholder="https://"></label>
           <p class="account-message" id="siteMessage" role="status"></p>
           <div class="form-actions"><button class="primary-btn" type="submit">保存</button></div>
         </form>

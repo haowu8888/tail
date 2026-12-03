@@ -24,6 +24,8 @@
       if (PAID.has(url)) notify('xunjing:points');
     }
     if (response.status === 401) notify('xunjing:auth-required');
+    // 积分不够时弹出充值窗口（兑换码 + 店铺链接）
+    if (response.status === 402) notify('xunjing:insufficient');
     return response;
   }
 

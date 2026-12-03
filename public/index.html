@@ -224,13 +224,14 @@
         <div><h2 id="accountTitle">我的账号</h2><p class="poi-sub"><span id="accountEmail"></span> · <span id="accountRole"></span></p></div>
         <button class="icon-btn" type="button" data-account="close" aria-label="关闭">×</button>
       </div>
+      <p class="account-hint hidden" id="accountNotice"></p>
       <div class="balance-card"><span>积分余额</span><b id="accountPoints">0</b><small id="accountPricing"></small></div>
       <form class="redeem-row" id="redeemForm">
         <input id="redeemCode" autocomplete="off" spellcheck="false" placeholder="输入兑换码 XJ-XXXX-XXXX-XXXX" aria-label="兑换码" required>
         <button class="primary-btn" type="submit">兑换</button>
       </form>
       <p class="account-message" id="redeemMessage" role="status"></p>
-      <a class="link-btn hidden" id="buyLink" href="#" target="_blank" rel="noopener">没有兑换码？去购买 →</a>
+      <a class="ghost-btn shop-btn hidden" id="buyLink" href="#" target="_blank" rel="noopener noreferrer">没有兑换码？去店铺购买 →</a>
       <h3 class="account-sub">积分记录</h3>
       <ul class="ledger-list" id="ledgerList"></ul>
       <details class="password-box">

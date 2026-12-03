@@ -155,3 +155,16 @@ test('cross-site writes are rejected and proxy IPs are trusted only from private
   assert.equal(clientIp(forwarded, { remoteAddress: '1.2.3.4' }, { trustProxy: true }), '1.2.3.4');
   assert.equal(clientIp(forwarded, { remoteAddress: '172.18.0.1' }, { trustProxy: false }), '172.18.0.1');
 });
+
+test('shop link saves separately from the register switch and shows in page config', async () => {
+  const admin = await signIn(createApp({}));
+  await admin.fetch(jsonRequest('/api/admin/settings/site', { allowRegister: false }, 'PUT'));
+  const saved = await admin.fetch(jsonRequest('/api/admin/settings/site', { buyUrl: ' https://shop.example.com/item/1 ' }, 'PUT'));
+  assert.deepEqual((await saved.json()).site, { allowRegister: false, buyUrl: 'https://shop.example.com/item/1' });
+  const config = await (await admin.fetch(new Request('http://local.test/api/config'))).json();
+  assert.equal(config.buyUrl, 'https://shop.example.com/item/1');
+  const bad = await admin.fetch(jsonRequest('/api/admin/settings/site', { buyUrl: 'javascript:alert(1)' }, 'PUT'));
+  assert.equal(bad.status, 400);
+  const cleared = await admin.fetch(jsonRequest('/api/admin/settings/site', { buyUrl: '' }, 'PUT'));
+  assert.deepEqual((await cleared.json()).site, { allowRegister: false, buyUrl: '' });
+});

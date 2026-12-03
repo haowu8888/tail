@@ -56,7 +56,8 @@
     $('#modelForm').addEventListener('submit', event => saveSettings(event, 'model', readModelForm, '#modelMessage', '模型配置已保存'));
     $('#amapForm').addEventListener('submit', event => saveSettings(event, 'amap', () => ({ amapKey: $('#amapKey').value.trim() }), '#amapMessage', '高德 Key 已保存'));
     $('#pricingForm').addEventListener('submit', event => saveSettings(event, 'pricing', readPricingForm, '#pricingMessage', '积分规则已保存'));
-    $('#siteForm').addEventListener('submit', event => saveSettings(event, 'site', () => ({ allowRegister: $('#allowRegister').checked, buyUrl: $('#buyUrl').value.trim() }), '#siteMessage', '已保存'));
+    $('#siteForm').addEventListener('submit', event => saveSettings(event, 'site', () => ({ allowRegister: $('#allowRegister').checked }), '#siteMessage', '已保存'));
+    $('#shopForm').addEventListener('submit', event => saveSettings(event, 'site', () => ({ buyUrl: $('#shopUrl').value.trim() }), '#shopMessage', '已保存，用户能看到去店铺购买的按钮'));
     $('#modelList').addEventListener('change', () => { if ($('#modelList').value) $('#modelName').value = $('#modelList').value; });
     $('#actionForm').addEventListener('submit', submitAction);
     window.addEventListener('hashchange', () => { const tab = readHashTab(); if (tab && tab !== state.tab && state.me) selectTab(tab); });
@@ -216,7 +217,8 @@
 
   // 兑换码
   async function loadCodes() {
-    const { items } = await api.get('/api/admin/redeem');
+    const [{ items }, settings] = await Promise.all([api.get('/api/admin/redeem'), api.get('/api/admin/settings')]);
+    renderShop(settings.site.buyUrl);
     $('#codeRows').innerHTML = items.length ? items.map(item => `<tr class="${item.status === 'active' ? '' : 'is-disabled'}">
       <td data-label="尾号"><code>…${escapeHTML(item.tail)}</code></td>
       <td data-label="积分" class="num">${item.points}</td>
@@ -226,6 +228,12 @@
       <td data-label="生成时间">${formatTime(item.createdAt)}</td>
       <td data-label="操作" class="row-actions">${item.status === 'active' ? `<button class="chip-btn danger" type="button" data-admin="void-code" data-id="${item.id}">作废</button>` : ''}</td></tr>`).join('')
       : '<tr><td colspan="7" class="empty">还没有生成过兑换码</td></tr>';
+  }
+
+  function renderShop(url) {
+    $('#shopUrl').value = url || '';
+    $('#shopState').textContent = url ? '已设置' : '未设置';
+    $('#shopState').className = `badge ${url ? 'on' : 'off'}`;
   }
 
   async function generateCodes(event) {
@@ -262,7 +270,6 @@
       if (input) input.value = value;
     }
     $('#allowRegister').checked = settings.site.allowRegister;
-    $('#buyUrl').value = settings.site.buyUrl || '';
   }
 
   function fillModel(model) {
@@ -312,7 +319,8 @@
         $('#amapKey').value = '';
         $('#amapKey').placeholder = settings.amap ? `已保存 …${settings.amap.keyTail}，填写新 Key 可替换` : '未配置';
       }
-      setMessage(messageSelector, done);
+      if (section === 'site') renderShop(settings.site.buyUrl);
+      setMessage(messageSelector, section === 'site' && messageSelector === '#shopMessage' && !settings.site.buyUrl ? '已清空店铺链接，用户不会看到购买入口' : done);
     } catch (error) {
       setMessage(messageSelector, error.message, true);
     } finally {

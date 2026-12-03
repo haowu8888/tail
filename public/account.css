@@ -41,6 +41,8 @@
 .balance-card small { font-size: 12px; opacity: .85; line-height: 1.5; }
 .redeem-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .redeem-row .primary-btn { padding: 0 18px; }
+.shop-btn { display: flex; align-items: center; justify-content: center; color: var(--brand-dark); text-decoration: none; }
+.dark .shop-btn { color: var(--brand); }
 .account-sub { margin: 6px 0 0; font-size: 14px; }
 .ledger-list { display: grid; gap: 2px; max-height: 220px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .ledger-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }

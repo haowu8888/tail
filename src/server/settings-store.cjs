@@ -60,14 +60,11 @@ function createSettingsStore({ db }) {
             write('pricing', pricing);
             return pricing;
         },
+        // 只改传了的字段：注册开关在“配置”，店铺链接在“兑换码”，分开保存
         saveSite(input) {
-            const buyUrl = String(input?.buyUrl || '').trim();
-            if (buyUrl) {
-                let url;
-                try { url = new URL(buyUrl); } catch { throw badRequest('购买链接不是有效网址'); }
-                if (!['http:', 'https:'].includes(url.protocol)) throw badRequest('购买链接必须是 http 或 https 地址');
-            }
-            const site = { allowRegister: Boolean(input?.allowRegister), buyUrl };
+            const site = this.site();
+            if (input?.allowRegister !== undefined) site.allowRegister = Boolean(input.allowRegister);
+            if (input?.buyUrl !== undefined) site.buyUrl = validateShopUrl(input.buyUrl);
             write('site', site);
             return site;
         },
@@ -84,6 +81,16 @@ function createSettingsStore({ db }) {
             };
         }
     };
+}
+
+// 店铺链接（闲鱼/淘宝/发卡平台等），留空表示不显示购买入口
+function validateShopUrl(value) {
+    const text = String(value || '').trim();
+    if (!text) return '';
+    let url;
+    try { url = new URL(text); } catch { throw badRequest('店铺链接不是有效网址'); }
+    if (!['http:', 'https:'].includes(url.protocol) || text.length > 500) throw badRequest('店铺链接必须是 http:// 或 https:// 开头的完整网址');
+    return text;
 }
 
 function tail(value) {
