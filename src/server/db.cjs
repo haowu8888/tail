@@ -1,0 +1,96 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+
+const NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
+
+const SCHEMA = `
+    CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+        points INTEGER NOT NULL DEFAULT 0 CHECK (points >= 0),
+        disabled INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT ${NOW},
+        last_login_at TEXT
+    );
+    -- 全站只有一个管理员：第一个注册的账号；唯一索引兜底并发注册
+    CREATE UNIQUE INDEX IF NOT EXISTS single_admin ON users(role) WHERE role = 'admin';
+
+    CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT ${NOW}
+    );
+    CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+
+    CREATE TABLE IF NOT EXISTS point_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type TEXT NOT NULL CHECK (type IN ('grant', 'consume', 'refund', 'adjust', 'redeem')),
+        points INTEGER NOT NULL,
+        balance_after INTEGER NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT ${NOW}
+    );
+    CREATE INDEX IF NOT EXISTS point_ledger_user ON point_ledger(user_id, id);
+
+    CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT ${NOW}
+    );
+
+    -- 兑换码只存哈希和尾号，明文只在生成时返回一次
+    CREATE TABLE IF NOT EXISTS redeem_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code_hash TEXT NOT NULL UNIQUE,
+        tail TEXT NOT NULL,
+        points INTEGER NOT NULL CHECK (points > 0),
+        note TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'used', 'void')),
+        used_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        used_at TEXT,
+        created_at TEXT NOT NULL DEFAULT ${NOW}
+    );
+`;
+
+// file 为空时用内存库（测试），服务端由 server.cjs 传入 data/app.sqlite
+function openDatabase(file = ':memory:') {
+    if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+    const db = new DatabaseSync(file);
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    db.exec(SCHEMA);
+    return db;
+}
+
+const depth = new WeakMap();
+
+// 可嵌套：内层直接并入外层事务
+function transaction(db, fn) {
+    if (depth.get(db)) return fn();
+    depth.set(db, 1);
+    try {
+        return runTransaction(db, fn);
+    } finally {
+        depth.delete(db);
+    }
+}
+
+function runTransaction(db, fn) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+        const result = fn();
+        db.exec('COMMIT');
+        return result;
+    } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+    }
+}
+
+module.exports = { openDatabase, transaction };

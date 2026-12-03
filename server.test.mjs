@@ -1,26 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { signIn, MODEL } from './test-session.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { loadConfig } = require('./src/server/config.cjs');
 const { createApp } = require('./src/server/app.cjs');
 
-test('loadConfig ignores server-side model settings so only page settings reach the model', async () => {
+test('loadConfig ignores server-side model settings so only the admin settings reach the model', async () => {
   const config = loadConfig({ AI_API_KEY: 'server-key', AI_API_URL: 'https://api.example.test/chat/completions', AI_MODEL: 'demo' });
   assert.equal(config.apiKey, undefined);
   assert.equal(config.apiUrl, undefined);
   assert.equal(config.model, undefined);
-  const response = await createApp({ config }).fetch(new Request('http://local/api/plan', {
+  const response = await (await signIn(createApp({ config }))).fetch(new Request('http://local/api/plan', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dest: '北京', days: 1 })
   }));
   assert.equal(response.status, 400);
-  assert.match((await response.json()).error.message, /页面/);
+  assert.match((await response.json()).error.message, /后台配置模型/);
 });
 
 test('POST /api/plan repairs incomplete model output before returning trip', async () => {
   const calls = [];
-  const app = createApp({
+  const app = (await signIn(createApp({
     config: { publicDir: new URL('./public/', import.meta.url).pathname },
     provider: {
       async completeJSON(prompt) {
@@ -37,7 +38,7 @@ test('POST /api/plan repairs incomplete model output before returning trip', asy
         ];
       }
     }
-  });
+  })));
 
   const res = await app.fetch(new Request('http://local.test/api/plan', {
     method: 'POST',
@@ -53,14 +54,14 @@ test('POST /api/plan repairs incomplete model output before returning trip', asy
 });
 
 test('POST /api/plan rejects still-incomplete plans without fake success', async () => {
-  const app = createApp({
+  const app = (await signIn(createApp({
     config: { publicDir: new URL('./public/', import.meta.url).pathname },
     provider: {
       async completeJSON() {
         return [{ day: '第1天', period: '上午', name: '解放碑', lat: 29.563, lng: 106.577 }];
       }
     }
-  });
+  })));
 
   const res = await app.fetch(new Request('http://local.test/api/plan', {
     method: 'POST',
@@ -76,7 +77,7 @@ test('POST /api/plan rejects still-incomplete plans without fake success', async
 
 test('POST /api/plan caches equivalent requests', async () => {
   let calls = 0;
-  const app = createApp({
+  const app = (await signIn(createApp({
     config: { publicDir: new URL('./public/', import.meta.url).pathname, cacheTtlMs: 60_000 },
     provider: {
       async completeJSON(prompt) {
@@ -89,7 +90,7 @@ test('POST /api/plan caches equivalent requests', async () => {
         ];
       }
     }
-  });
+  })));
   const requestBody = JSON.stringify({ dest: '重庆', days: 1 });
 
   await app.fetch(new Request('http://local.test/api/plan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: requestBody }));
@@ -101,7 +102,7 @@ test('POST /api/plan caches equivalent requests', async () => {
 });
 
 test('POST /api/plan rate limits abusive clients', async () => {
-  const app = createApp({
+  const app = (await signIn(createApp({
     config: { publicDir: new URL('./public/', import.meta.url).pathname, rateLimitMax: 1, rateLimitWindowMs: 60_000, cacheTtlMs: 0 },
     provider: {
       async completeJSON() {
@@ -112,7 +113,7 @@ test('POST /api/plan rate limits abusive clients', async () => {
         ];
       }
     }
-  });
+  })));
 
   await app.fetch(new Request('http://local.test/api/plan', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '1.2.3.4' }, body: JSON.stringify({ dest: '重庆', days: 1 }) }));
   const res = await app.fetch(new Request('http://local.test/api/plan', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '1.2.3.4' }, body: JSON.stringify({ dest: '成都', days: 1 }) }));
@@ -123,7 +124,7 @@ test('POST /api/plan rate limits abusive clients', async () => {
 });
 
 test('POST /api/plan includes explicit estimated route summary', async () => {
-  const app = createApp({
+  const app = (await signIn(createApp({
     config: { publicDir: new URL('./public/', import.meta.url).pathname, cacheTtlMs: 0 },
     provider: {
       async completeJSON() {
@@ -134,7 +135,7 @@ test('POST /api/plan includes explicit estimated route summary', async () => {
         ];
       }
     }
-  });
+  })));
 
   const res = await app.fetch(new Request('http://local.test/api/plan', {
     method: 'POST',
@@ -149,7 +150,7 @@ test('POST /api/plan includes explicit estimated route summary', async () => {
 });
 
 test('POST /api/plan enriches spots with review data sources', async () => {
-  const app = createApp({
+  const app = (await signIn(createApp({
     config: {
       publicDir: new URL('./public/', import.meta.url).pathname,
       cacheTtlMs: 0,
@@ -177,12 +178,12 @@ test('POST /api/plan enriches spots with review data sources', async () => {
         ];
       }
     }
-  });
+  }), { amapKey: 'pageamapkey01' }));
 
   const res = await app.fetch(new Request('http://local.test/api/plan', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ dest: '閲嶅簡', days: 1, sourceConfig: { amapKey: 'pageamapkey01' } })
+    body: JSON.stringify({ dest: '閲嶅簡', days: 1 })
   }));
   const text = await res.text();
   assert.equal(text.includes('pageamapkey01'), false);
@@ -199,7 +200,7 @@ test('POST /api/plan enriches spots with review data sources', async () => {
 
 test('POST /api/plan calls configured Xiaohongshu and Dianping source APIs', async () => {
   const requested = [];
-  const app = createApp({
+  const app = (await signIn(createApp({
     config: {
       publicDir: new URL('./public/', import.meta.url).pathname,
       cacheTtlMs: 0,
@@ -224,7 +225,7 @@ test('POST /api/plan calls configured Xiaohongshu and Dianping source APIs', asy
         ];
       }
     }
-  });
+  })));
 
   const res = await app.fetch(new Request('http://local.test/api/plan', {
     method: 'POST',
@@ -242,7 +243,7 @@ test('POST /api/plan calls configured Xiaohongshu and Dianping source APIs', asy
 });
 
 test('POST /api/plan/stream emits progress and result events', async () => {
-  const app = createApp({
+  const app = (await signIn(createApp({
     config: { publicDir: new URL('./public/', import.meta.url).pathname, cacheTtlMs: 0 },
     provider: {
       async completeJSON() {
@@ -253,7 +254,7 @@ test('POST /api/plan/stream emits progress and result events', async () => {
         ];
       }
     }
-  });
+  })));
 
   const res = await app.fetch(new Request('http://local.test/api/plan/stream', {
     method: 'POST',
@@ -268,10 +269,10 @@ test('POST /api/plan/stream emits progress and result events', async () => {
 });
 
 test('GET /manifest.webmanifest serves PWA manifest', async () => {
-  const app = createApp({
+  const app = (await signIn(createApp({
     config: { publicDir: new URL('./public/', import.meta.url).pathname },
     provider: { async completeJSON() { return []; } }
-  });
+  })));
 
   const res = await app.fetch(new Request('http://local.test/manifest.webmanifest'));
   const body = await res.json();
@@ -336,11 +337,11 @@ test('amap lookups queue, retry rate limits and keep photos, hours and tags', as
 
 test('spot tips use page model settings, trim fields and cache repeated requests', async () => {
   const prompts = [];
-  const app = createApp({ config: {}, providerFactory: () => ({ completeJSON: async prompt => {
+  const app = (await signIn(createApp({ config: {}, providerFactory: () => ({ completeJSON: async prompt => {
     prompts.push(prompt);
     return { summary: '千年古刹', highlights: ['飞来峰造像', '', 3], tips: ['早上人少'], duration: '2-3 小时', bestTime: '清晨', suitable: '人文爱好者', extra: 'x' };
-  } }) });
-  const body = { dest: '杭州', name: '灵隐寺', category: '寺庙', modelConfig: { apiUrl: 'https://example.test/v1/chat/completions', model: 'm', apiKey: 'k' } };
+  } }) }), { model: MODEL }));
+  const body = { dest: '杭州', name: '灵隐寺', category: '寺庙' };
   const request = () => new Request('http://local/api/spot-tips', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const first = await (await app.fetch(request())).json();
   assert.deepEqual(first.tips, { summary: '千年古刹', highlights: ['飞来峰造像'], tips: ['早上人少'], duration: '2-3 小时', bestTime: '清晨', suitable: '人文爱好者' });
@@ -365,7 +366,7 @@ test('plan generation also fills tips, per-spot cost and a budget estimate', asy
     { day: '第3天', period: '下午', name: '书圣故里', lat: 30.0, lng: 120.58 },
     { day: '第3天', period: '晚上', name: '黄酒小镇', lat: 30.0, lng: 120.6 }
   ];
-  const app = createApp({ config: {}, providerFactory: () => ({ completeJSON: async prompt => {
+  const app = (await signIn(createApp({ config: {}, providerFactory: () => ({ completeJSON: async prompt => {
     prompts.push(prompt);
     if (!prompt.includes('人均花费')) return SPOTS;
     const names = [...prompt.matchAll(/【([^】]+)】（?/g)].map(match => match[1]).filter(name => name !== '绍兴');
@@ -374,10 +375,10 @@ test('plan generation also fills tips, per-spot cost and a budget estimate', asy
       spots: names.reverse().map(name => ({ name, cost: name === '沈园' ? '40元' : name === '仓桥直街' ? '免费' : 50, costNote: '门票', tips: { summary: `${name}值得去`, highlights: ['a'], tips: [] } })),
       ...(prompt.includes('鲁迅故里') ? { daily: { hotel: 200, food: 100, transport: '30' } } : {})
     };
-  } }) });
+  } }) }), { model: MODEL }));
   const response = await app.fetch(new Request('http://local/api/plan', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ dest: '绍兴', days: 3, modelConfig: { apiUrl: 'https://example.test/v1/chat/completions', model: 'm', apiKey: 'test-only-key' } })
+    body: JSON.stringify({ dest: '绍兴', days: 3 })
   }));
   const { trip } = await response.json();
   assert.equal(response.status, 200);
@@ -393,13 +394,13 @@ test('plan generation also fills tips, per-spot cost and a budget estimate', asy
 
 test('a failed guide request keeps the plan and leaves budget pending', async () => {
   const SPOTS = ['上午', '下午', '晚上'].map((period, index) => ({ day: '第1天', period, name: `景点${index}`, lat: 30, lng: 120 + index / 100 }));
-  const app = createApp({ config: {}, providerFactory: () => ({ completeJSON: async prompt => {
+  const app = (await signIn(createApp({ config: {}, providerFactory: () => ({ completeJSON: async prompt => {
     if (prompt.includes('人均花费')) throw new Error('模型限流');
     return SPOTS;
-  } }) });
+  } }) }), { model: MODEL }));
   const response = await app.fetch(new Request('http://local/api/plan', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ dest: '绍兴', days: 1, modelConfig: { apiUrl: 'https://example.test/v1/chat/completions', model: 'm', apiKey: 'test-only-key' } })
+    body: JSON.stringify({ dest: '绍兴', days: 1 })
   }));
   const { trip } = await response.json();
   assert.equal(response.status, 200);

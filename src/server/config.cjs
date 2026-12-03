@@ -8,11 +8,14 @@ const DEFAULT_AI_TIMEOUT_MS = 180_000;
 
 function loadConfig(env = process.env) {
     const merged = { ...readEnvFile(), ...env };
-    // 模型接口、名称、API Key 和高德 Key 只来自网页端配置，忽略环境变量和 .env 里的 AI_API_* / AI_MODEL / AMAP_WEB_KEY
+    // 模型接口、名称、API Key 和高德 Key 只来自后台管理页面的配置，忽略环境变量和 .env 里的 AI_API_* / AI_MODEL / AMAP_WEB_KEY
     return {
         port: Number(merged.PORT || DEFAULT_PORT),
         publicDir: merged.PUBLIC_DIR,
         dataDir: merged.DATA_DIR,
+        databasePath: merged.DATABASE_PATH,
+        // 反向代理后面部署时设为 1，按 X-Real-IP / X-Forwarded-For 识别客户端 IP
+        trustProxy: ['1', 'true'].includes(String(merged.TRUST_PROXY || '').toLowerCase()),
         timeoutMs: Number(merged.AI_TIMEOUT_MS || DEFAULT_AI_TIMEOUT_MS),
         cacheTtlMs: Number(merged.CACHE_TTL_MS || 600_000),
         rateLimitMax: Number(merged.RATE_LIMIT_MAX || 30),

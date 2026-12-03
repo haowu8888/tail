@@ -15,7 +15,7 @@
 
   function init() {
     bindEvents();
-    ModelSettings.init({ api: ApiClient, setStatus });
+    Account.init({ api: ApiClient });
     IdeaView.init({ api: ApiClient, onPick: planIdea });
     MapView.init('map', { onFocus: setActiveCard });
     registerServiceWorker();
@@ -46,6 +46,7 @@
       setStatus('缺少目的地', '先告诉我你想去哪，别让 AI 原地转圈。', true);
       return;
     }
+    if (!Account.ensure('登录后才能生成行程，第一次用请先注册。')) return;
     setBusy(true);
     const stopLoading = Loading.start($('#plannerForm .primary-btn'), '生成中…');
     $('#planProgress').classList.remove('hidden');
@@ -448,7 +449,7 @@
 
   async function replaceSpotByName(mode, index, name) {
     const trip = state.trip;
-    if (!trip) return;
+    if (!trip || !Account.ensure('登录后才能替换景点。')) return;
     setStatus('正在替换景点', `查询 ${name} 的坐标、简介和费用。`);
     setBusy(true);
     try {
@@ -497,7 +498,7 @@
   }
 
   function translateError(err) {
-    const map = { BAD_REQUEST: '输入参数不对', INCOMPLETE_PLAN: 'AI 返回不完整', REQUEST_FAILED: '服务请求失败' };
+    const map = { BAD_REQUEST: '输入参数不对', INCOMPLETE_PLAN: 'AI 返回不完整', REQUEST_FAILED: '服务请求失败', INSUFFICIENT_POINTS: '积分不够', UNAUTHORIZED: '需要登录' };
     return `${map[err.code] || '请求失败'}：${err.message}`;
   }
 

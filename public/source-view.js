@@ -218,6 +218,14 @@
   }
 
   async function loadTips(content, input, cacheKey, token) {
+    // 没登录不请求，免得一打开详情就弹登录框
+    if (root.Account && !root.Account.user) {
+      const login = el('button', 'chip-btn', '登录');
+      login.type = 'button';
+      login.dataset.account = 'login';
+      content.replaceChildren(el('p', 'poi-review-loading', '登录后可以查看 AI 整理的游玩参考。'), login);
+      return;
+    }
     content.replaceChildren(el('p', 'poi-review-loading', '正在用当前模型整理游玩参考…'));
     try {
       const { tips } = await root.ApiClient.tips(input);

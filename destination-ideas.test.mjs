@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { signIn } from './test-session.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -43,7 +44,7 @@ test('prompt carries season, scope, wish and excluded places', () => {
 
 test('POST /api/ideas without Amap key returns model ideas only', async () => {
   const prompts = [];
-  const app = createApp({ provider: { completeJSON: async prompt => { prompts.push(prompt); return IDEAS; } } });
+  const app = await signIn(createApp({ provider: { completeJSON: async prompt => { prompts.push(prompt); return IDEAS; } } }));
   const response = await app.fetch(post('/api/ideas', { origin: '杭州', days: 3, scope: 'bogus', exclude: ['厦门'] }));
   assert.equal(response.status, 200);
   const body = await response.json();
@@ -57,7 +58,7 @@ test('POST /api/ideas without Amap key returns model ideas only', async () => {
 test('POST /api/ideas adds Amap distance and forecast for dates in range', async () => {
   const urls = [];
   const places = { 杭州: '120.15,30.28', 云南大理: '100.23,25.59' };
-  const app = createApp({
+  const app = await signIn(createApp({
     config: { amapIntervalMs: 0 },
     now: () => new Date(2026, 11, 1, 10),
     provider: { completeJSON: async () => IDEAS },
@@ -73,8 +74,8 @@ test('POST /api/ideas adds Amap distance and forecast for dates in range', async
         { date: '2026-12-02', dayweather: '多云', nightweather: '小雨', daytemp: '16', nighttemp: '4' }
       ] }] });
     }
-  });
-  const response = await app.fetch(post('/api/ideas', { origin: '杭州', days: 2, startDate: '2026-12-02', sourceConfig: { amapKey: 'webservicekey' } }));
+  }), { amapKey: 'webservicekey' });
+  const response = await app.fetch(post('/api/ideas', { origin: '杭州', days: 2, startDate: '2026-12-02' }));
   assert.equal(response.status, 200);
   const [dali, quanzhou] = (await response.json()).ideas;
   assert.equal(dali.km > 1800 && dali.km < 2200, true);

@@ -2,7 +2,7 @@
 
 输入城市和天数，用你自己的大模型生成上午 / 下午 / 晚上完整的多日行程。高德补全真实坐标、照片、评分和开放时间，并按真实道路算出每两站之间步行、公交或打车要多久、花多少钱。行程还会附上天气、每晚住宿建议和人均费用，最后能生成带路线地图的分享长图或短链接。
 
-纯 Node.js 实现，**零第三方依赖**。前端是原生 JS 和 Leaflet，后端是一个 `server.cjs`。模型地址、API Key 和高德 Key 都在网页里填，只存在你自己的浏览器里。
+纯 Node.js 实现，**零第三方依赖**（用户数据存 Node 自带的 `node:sqlite`）。前端是原生 JS 和 Leaflet，后端是一个 `server.cjs`。用户注册登录后按次消耗积分，模型地址、API Key 和高德 Key 由管理员在后台页面统一配置。
 
 ![首页](docs/screenshots/home.jpg)
 
@@ -75,37 +75,53 @@
 
 ## 快速开始
 
-需要 Node.js 20 或更高版本，不用 `npm install`。
+需要 Node.js 22.13 或更高版本（用到 `node:sqlite`），不用 `npm install`。
 
 ```powershell
 npm start            # Windows 也可以双击 start.cmd
 ```
 
-打开 <http://127.0.0.1:4174/>，展开 **模型与数据源配置**：
+打开 <http://127.0.0.1:4174/>，点右上角 **登录** → 注册。**第一个注册的账号就是管理员**（全站只有一个），注册后自动进入后台 <http://127.0.0.1:4174/admin>：
 
-1. **模型**：填写完整的 Chat Completions 地址（如 `https://api.example.com/v1/chat/completions`）、模型名和 API Key。可以点“获取模型”从 `/models` 列表里选，再点“测试连接”验证，最后“保存配置”。
-2. **高德 Key（可选，强烈建议）**：高德开放平台 → 控制台 → 应用管理 → 添加 Key，服务平台选 **Web服务**。不填也能用，但没有照片评分、真实路线和天气，两站之间只显示直线距离。
+1. **配置 → AI 模型**：填写完整的 Chat Completions 地址（如 `https://api.example.com/v1/chat/completions`）、模型名和 API Key。可以点“获取模型”从 `/models` 列表里选，再点“测试连接”验证，最后“保存”。之前在首页浏览器里存过的旧配置会自动预填。
+2. **配置 → 高德 Key（可选，强烈建议）**：高德开放平台 → 控制台 → 应用管理 → 添加 Key，服务平台选 **Web服务**。不填也能用，但没有照片评分、真实路线和天气，两站之间只显示直线距离。
+3. **配置 → 积分规则**：注册赠送多少，生成行程 / 推荐去哪玩 / 替换景点 / 游玩参考各扣多少（0 = 免费）。默认赠送 10，生成行程 2、推荐 1、替换景点 1、游玩参考免费。
+4. **配置 → 注册与充值**：可关闭注册；可填“购买兑换码”链接，显示在用户的账号窗口里。
 
-配置保存在当前浏览器的 localStorage 里，每次请求时随请求体发给后端代理。它们不会写进行程、档案或分享链接。服务端**不会**从环境变量读取模型或高德 Key。
+配置存在服务端数据库里，所有用户共用；后台只显示 Key 的尾号，接口不会把 Key 返回给浏览器。服务端**不会**从环境变量读取模型或高德 Key。
+
+### 账号与积分
+
+- 邮箱 + 密码注册登录，密码 scrypt 加盐哈希，会话是 30 天的 HttpOnly Cookie（数据库只存令牌哈希）。登录注册按 IP 限流（15 分钟 20 次）。
+- 生成行程、推荐、替换景点等按次**先扣后用**，模型调用失败自动退回（用户自己取消的不退）；余额不够返回 402。查看分享链接不需要登录。
+- 用户点右上角积分可以看积分记录、输入兑换码、修改密码。
+- 后台：**概览**（用户数、今日生成、今日消耗等）、**用户**（搜索、调积分、看流水、重置密码、停用）、**积分流水**、**兑换码**（批量生成，明文只显示一次，库里只存哈希和尾号；可作废）、**配置**。
+- 管理员忘记密码：在服务器上运行 `npm run admin:reset-password -- 新密码`（Docker 里是 `docker exec xunjing npm run admin:reset-password -- 新密码`）。
 
 ### Docker
 
 ```bash
 docker build -t xunjing .
-docker run --rm -p 4174:4174 -v xunjing-data:/app/data xunjing
+docker run --rm -p 4174:4174 -e TRUST_PROXY=1 -v xunjing-data:/app/data xunjing
 ```
 
-分享短链接的行程存放在 `data/shares/`。容器不挂卷的话，重启后已分享的短链接会失效。
+数据都在 `data/`：`app.sqlite`（用户、积分、兑换码、后台配置）和 `shares/`（分享短链接）。容器不挂卷的话，重启后数据会丢。
+
+### 线上发布（Flow）
+
+线上地址 <https://trip.haowu.fun>。Flow 流水线 `xunjing` 的配置就是仓库里的 `deploy/flow.yaml`：在腾讯云服务器（主机组 `outline-server`）的 `/opt/xunjing` 拉取 GitHub `main` 最新提交 → 跑测试 → 构建镜像 `xunjing:<运行号>` → 用 SQLite 在线备份数据库到 `backups/` → `docker compose` 发布（只绑 `127.0.0.1:14174`）→ 健康检查。1Panel 网站 `trip.haowu.fun` 反向代理到这个端口（需关闭代理缓冲，否则行程生成的流式进度会卡住）。改完代码推送到 GitHub 后，在 Flow 里手动运行 `xunjing` 即可。
 
 ### 环境变量（都可选，也可写在项目根目录的 `.env`）
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `PORT` | `4174` | 监听端口 |
-| `DATA_DIR` | `./data` | 分享短链接存储目录 |
+| `DATA_DIR` | `./data` | 数据目录（`app.sqlite` 和分享短链接） |
+| `DATABASE_PATH` | `$DATA_DIR/app.sqlite` | 单独指定数据库文件 |
+| `TRUST_PROXY` | 空 | 部署在反向代理后面时设为 `1`：来自本机/内网的请求按 `X-Real-IP` / `X-Forwarded-For` 识别客户端 IP |
 | `AI_TIMEOUT_MS` | `180000` | 单次模型请求超时（覆盖响应头和响应体读取） |
 | `CACHE_TTL_MS` | `600000` | 同参数规划结果缓存时间 |
-| `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS` | `30` / `60000` | 按连接 IP 限流 |
+| `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS` | `30` / `60000` | 付费接口限流（登录用户按账号，其余按 IP） |
 | `AMAP_WEB_URL` | `https://restapi.amap.com/v3/place/text` | 高德接口地址（测试时可指向模拟服务器，其他高德接口按同一前缀推出） |
 | `SOURCE_TIMEOUT_MS` | `8000` | 高德等数据源请求超时 |
 | `XHS_SEARCH_API_URL`、`DIANPING_SEARCH_API_URL` 等 | 空 | 接入第三方 JSON 搜索接口，替代站内搜索链接（见 `.env.example`） |
@@ -132,7 +148,7 @@ docker run --rm -p 4174:4174 -v xunjing-data:/app/data xunjing
 
 ## API
 
-所有 POST 接口都接收 JSON。需要模型的接口在请求体里带 `modelConfig: { apiUrl, model, apiKey }`，需要高德的接口带 `sourceConfig: { amapKey }`。
+所有 POST 接口都接收 JSON。除登录注册和读取分享外都要登录（Cookie `xj_session`）；模型和高德 Key 一律用后台配置，请求体里带的会被忽略。跨站来源（`Origin` 与 `Host` 不一致）的写请求返回 403。
 
 | 接口 | 说明 |
 |---|---|
@@ -143,7 +159,10 @@ docker run --rm -p 4174:4174 -v xunjing-data:/app/data xunjing
 | `POST /api/legs` | 计算若干对景点之间的路线（最多 40 对） |
 | `POST /api/weather` | 按目的地或 6 位行政区编码查天气 |
 | `POST /api/share` / `GET /api/share/:id` | 保存 / 读取分享的行程 |
-| `POST /api/models` / `POST /api/test` | 获取模型列表 / 测试模型连接 |
+| `GET /api/config` | 站点状态：模型是否配置、是否有高德、各操作价格、是否开放注册 |
+| `POST /api/auth/register` / `login` / `logout`，`GET /api/auth/me` | 注册（第一个账号是管理员）/ 登录 / 退出 / 当前用户 |
+| `GET /api/me/ledger`，`POST /api/me/redeem` / `password` | 积分记录 / 兑换码 / 改密码 |
+| `/api/admin/*` | 后台（仅管理员）：`summary`、`users`（`/:id/points`、`/disable`、`/password`）、`ledger`、`settings`（`model`、`amap`、`pricing`、`site`、`test`、`models`）、`redeem` |
 | `GET /health` | 健康检查 |
 
 ## 项目结构
@@ -152,11 +171,18 @@ docker run --rm -p 4174:4174 -v xunjing-data:/app/data xunjing
 server.cjs                 入口：读配置、创建 app、监听端口
 planner-core.js            前后端共用：Prompt、行程解析校验、排序、距离、预算、路段 key
 src/server/
-  app.cjs                  路由、静态文件、参数校验、限流
+  app.cjs                  路由、静态文件、参数校验、限流、按次扣积分
+  db.cjs                   node:sqlite 建表（users / sessions / point_ledger / settings / redeem_codes）
+  accounts.cjs             注册登录、会话、积分扣减退回
+  account-routes.cjs       /api/auth/* 与 /api/me/*
+  admin-routes.cjs         /api/admin/* 后台接口
+  settings-store.cjs       后台配置：模型、高德 Key、积分规则、注册开关
+  redeem.cjs               兑换码生成、兑换、作废
+  session.cjs              Cookie、客户端 IP、同源校验
   plan-service.cjs         生成流程编排（天气 → 初稿 → 高德 + 路线 + 参考 + 住宿并行 → 合成）
   plan-stream.cjs          SSE 进度和中途错误事件
   provider.cjs             OpenAI 兼容模型调用、超时、JSON 修复
-  model-list.cjs / model-settings.cjs   模型列表与连接测试
+  model-list.cjs / model-settings.cjs   模型列表与模型配置校验
   amap-client.cjs          高德请求队列（限流自动重试），POI、路线、天气共用
   review-sources.cjs       高德 POI 补全；小红书 / 大众点评链接
   travel-legs.cjs          高德步行 / 公交 / 驾车路径规划
@@ -166,7 +192,9 @@ src/server/
   share-store.cjs          分享短链接存储
 public/
   index.html  app.js       页面与主交互
-  api-client.js            前端调用后端
+  api-client.js            前端调用后端（401 时弹登录，扣积分后刷新余额）
+  account.js               顶栏登录 / 积分、注册登录弹窗、兑换码
+  admin.html  admin.js     后台管理页
   trip-model.js            不可变行程更新，编辑后重算
   map-view.js              Leaflet 地图，按路段画真实道路
   source-view.js           高德信息、详情弹窗、来源链接
@@ -174,7 +202,9 @@ public/
   trip-tools.js            档案、分享链接（导出代码保留，按钮暂时隐藏）
   dianping-cities.js       大众点评城市 ID 表
   sw.js                    PWA 离线缓存（网络优先）
-*.test.mjs                 node:test 回归测试
+scripts/reset-admin-password.cjs   管理员忘记密码时重置
+deploy/flow.yaml           Flow 发布流水线
+*.test.mjs                 node:test 回归测试（test-session.mjs 是登录辅助）
 docs/screenshots/          README 截图
 ```
 
@@ -182,7 +212,7 @@ docs/screenshots/          README 截图
 
 ```powershell
 npm run check   # 语法检查全部脚本
-npm test        # node:test，目前 95 个用例
+npm test        # node:test，目前 104 个用例
 ```
 
 测试使用假的模型和高德接口，在本机 HTTP 服务上验证流式传输、断连取消、超时、限流、路线规划、天气缓存和短链接，不依赖任何外部服务。
@@ -191,7 +221,7 @@ npm test        # node:test，目前 95 个用例
 
 - 校验上午 / 下午 / 晚上是否完整，缺的时段自动补全。审计坐标范围、重复景点和过长的跳转。
 - 同参数的并发请求共用一个上游任务，所有等待者都取消时才真正取消。
-- 同参数结果有缓存。按连接地址限流，不信任客户端传来的 `X-Forwarded-For`。
+- 同参数结果有缓存。按账号 / 连接地址限流；只有开了 `TRUST_PROXY` 且请求来自本机或内网代理时才认 `X-Forwarded-For`。
 - 高德请求全局排队，间隔 350ms 发送，遇到 QPS 限流自动重试。单个路段失败只会跳过这一段。
 - 来源链接只接受 HTTP/HTTPS。分享 ID 严格校验，防止路径穿越。
 - 静态资源离线可用，地图瓦片仍需联网。

@@ -1,0 +1,113 @@
+# 寻境：腾讯云旧服务器（主机组 outline-server）上拉代码 → 测试 → 构建镜像 → 备份数据 → 发布 → 健康检查
+# 运行数据在 target 目录下的 data/（app.sqlite 用户/积分/后台配置 + shares 分享），重建容器不丢；backups/ 是每次发布前的备份
+# 公开仓库匿名拉取，不需要凭据；模型和高德 Key 在网站后台配置，不放流水线
+# 换服务器或端口只改 deploy.hosts / deploy.target / env 里的 XUNJING_PORT、XUNJING_PUBLIC_URL
+name: xunjing
+concurrency:
+  group: xunjing-prod
+retention:
+  runs: 30
+stages:
+  - name: 发布
+    jobs:
+      - name: deploy
+        timeout: 30m
+        deploy:
+          hosts: outline-server
+          target: /opt/xunjing
+        env:
+          REPO: https://github.com/haowu8888/tail.git
+          BRANCH: main
+          NODE_IMAGE: node:24-alpine
+          XUNJING_PORT: "14174"
+          XUNJING_PUBLIC_URL: https://trip.haowu.fun
+        steps:
+          - name: 检查端口
+            run: |
+              if docker ps --format '{{.Names}} {{.Ports}}' | grep -v '^xunjing ' | grep -q ":$XUNJING_PORT->"; then
+                echo "端口 $XUNJING_PORT 已被其他容器占用，请修改流水线的 XUNJING_PORT"; exit 1
+              fi
+          - name: 拉取代码
+            run: |
+              # 服务器直连 GitHub 常断：先确定目标提交，再经加速地址下载，核对提交号一致才构建，防止代理篡改代码
+              WANT=""
+              for i in 1 2 3 4 5 6; do
+                WANT="$(timeout 20 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 ls-remote "$REPO" "refs/heads/$BRANCH" | cut -f1)"
+                [ -n "$WANT" ] && break
+                echo "直连 GitHub 查询提交号失败（$i/6）"; sleep 3
+              done
+              for i in 1 2 3; do
+                [ -n "$WANT" ] && break
+                A="$(timeout 30 git ls-remote "https://ghfast.top/$REPO" "refs/heads/$BRANCH" | cut -f1)"
+                B="$(timeout 30 git ls-remote "https://gh-proxy.com/$REPO" "refs/heads/$BRANCH" | cut -f1)"
+                if [ -n "$A" ] && [ "$A" = "$B" ]; then WANT="$A"; echo "直连不通，两个加速地址查到的提交一致"; else echo "加速地址查询失败或不一致（$i/3）：${A:-无} / ${B:-无}"; sleep 5; fi
+              done
+              [ -n "$WANT" ] || { echo "无法获取 $BRANCH 的提交号（直连 GitHub 和加速地址都失败）"; exit 1; }
+              echo "目标提交 $WANT"
+              rm -rf src && git init -q src
+              for url in "https://ghfast.top/$REPO" "https://gh-proxy.com/$REPO" "$REPO"; do
+                if timeout 300 git -C src -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 fetch -q --depth 1 "$url" "$WANT" 2>/dev/null \
+                  || timeout 300 git -C src -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 fetch -q --depth 1 "$url" "$BRANCH"; then
+                  [ "$(git -C src rev-parse FETCH_HEAD)" = "$WANT" ] && { echo "已从 ${url%%/https*} 拉取"; break; }
+                  echo "$url 返回的提交与 GitHub 不一致，跳过"
+                fi
+                [ "$url" = "$REPO" ] && { echo "拉取代码失败"; exit 1; }
+              done
+              git -C src reset -q --hard "$WANT"
+              git -C src log -1 --format='%h %s (%an, %ad)' --date=iso
+          - name: 测试
+            run: |
+              # 项目没有 npm 依赖，直接在临时容器里跑全部测试；源码只读挂载
+              docker run --rm -v "$PWD/src:/src:ro" "$NODE_IMAGE" sh -c "cp -r /src /app && cd /app && npm run check && npm test"
+          - name: 构建镜像
+            run: |
+              IMAGE="xunjing:$FLOW_RUN_NUMBER"
+              docker build -t "$IMAGE" -t xunjing:latest src
+              echo "$IMAGE" > image.txt
+          - name: 发布前备份
+            run: |
+              mkdir -p data backups
+              if [ -f data/app.sqlite ]; then
+                STAMP="$(date +%Y%m%d-%H%M%S)"
+                # 用 SQLite 在线备份，WAL 里没落盘的数据也能带上
+                docker run --rm -v "$PWD/data:/data" -v "$PWD/backups:/backups" "$NODE_IMAGE" node --disable-warning=ExperimentalWarning -e \
+                  "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('/data/app.sqlite');db.exec(\"VACUUM INTO '/backups/app-$STAMP.sqlite'\")"
+                tar -czf "backups/shares-$STAMP.tar.gz" -C data shares 2>/dev/null || true
+                ls -1t backups | tail -n +61 | xargs -r -I{} rm -f "backups/{}"
+                echo "已备份到 backups/app-$STAMP.sqlite"
+              else
+                echo "首次发布，没有数据库，跳过备份"
+              fi
+          - name: 发布
+            run: |
+              IMAGE="$(cat image.txt)"
+              cat > compose.yaml <<'YAML'
+              services:
+                xunjing:
+                  image: ${IMAGE}
+                  container_name: xunjing
+                  restart: unless-stopped
+                  environment:
+                    PORT: "4174"
+                    DATA_DIR: /app/data
+                    TRUST_PROXY: "1"
+                  ports:
+                    - "127.0.0.1:${XUNJING_PORT}:4174"
+                  volumes:
+                    - ./data:/app/data
+              YAML
+              umask 077
+              printf 'IMAGE=%s\nXUNJING_PORT=%s\n' "$IMAGE" "$XUNJING_PORT" > .env
+              echo "发布 $IMAGE → $XUNJING_PUBLIC_URL（127.0.0.1:$XUNJING_PORT）"
+              docker compose -p xunjing up -d --remove-orphans
+          - name: 健康检查
+            run: |
+              for i in $(seq 1 30); do
+                if curl -fsS "http://127.0.0.1:$XUNJING_PORT/health"; then echo; echo "健康检查通过：$XUNJING_PUBLIC_URL"; exit 0; fi
+                sleep 2
+              done
+              docker logs --tail 80 xunjing; exit 1
+          - name: 清理旧镜像
+            run: |
+              # 保留最近 3 个版本，方便回滚
+              docker images xunjing --format '{{.Tag}}' | grep -E '^[0-9]+$' | sort -rn | tail -n +4 | xargs -r -I{} docker rmi "xunjing:{}" || true

@@ -83,5 +83,5 @@ test('malformed result events fail explicitly', async () => {
 test('unreachable local server reports a readable startup hint', async () => {
   const context = { window: {}, fetch: async () => { throw new TypeError('Failed to fetch'); }, TextDecoder };
   vm.runInNewContext(readFileSync(new URL('./api-client.js', import.meta.url), 'utf8'), context);
-  await assert.rejects(context.window.ApiClient.models({ apiUrl: 'https://example.test/v1/chat/completions', apiKey: 'k' }), /连接不到寻境服务/);
+  await assert.rejects(context.window.ApiClient.config(), /连接不到寻境服务/);
 });

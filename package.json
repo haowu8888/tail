@@ -2,9 +2,13 @@
   "name": "xunjing-travel-planner",
   "version": "2.0.0",
   "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node server.cjs",
     "test": "node --test --test-timeout=60000",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "admin:reset-password": "node scripts/reset-admin-password.cjs"
   }
 }

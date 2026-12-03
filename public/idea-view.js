@@ -39,7 +39,7 @@
 
   // more：换一批，排除已经推荐过的目的地
   async function suggest(more) {
-    if (state.busy) return;
+    if (state.busy || !root.Account.ensure('登录后才能让 AI 推荐目的地。')) return;
     if (!more) state.shown = [];
     const input = { ...readInput(), exclude: state.shown };
     try { localStorage.setItem(ORIGIN_KEY, input.origin); } catch { /* 忽略 */ }
@@ -55,7 +55,7 @@
       render(data.ideas, input);
       const notes = ['AI 推荐，出发前请核实交通、票价和开放情况'];
       if (data.notice) notes.push(`距离和天气没查到：${data.notice}`);
-      else if (!api.hasAmapKey()) notes.push('填了高德 Key 会显示真实距离和天气');
+      else if (!api.hasAmapKey()) notes.push('管理员在后台配置高德 Key 后会显示真实距离和天气');
       showStatus(notes.join('。'));
     } catch (err) {
       showStatus(`推荐失败：${err.message}`, true);

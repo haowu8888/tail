@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { signIn, jsonRequest } from './test-session.mjs';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 
 const require = createRequire(import.meta.url);
 const { createApp } = require('./src/server/app.cjs');
@@ -15,10 +14,10 @@ const post = (path, body) => new Request('http://local' + path, {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
 });
 
-test('page settings select provider for test, generation and repair without leaking credentials', async () => {
+test('admin model settings drive test, generation and repair without leaking credentials', async () => {
   const selected = [];
   let calls = 0;
-  const app = createApp({ config: {}, providerFactory: config => {
+  const app = await signIn(createApp({ config: {}, providerFactory: config => {
     selected.push(config);
     return { completeJSON: async prompt => {
       if (prompt.includes('ok')) return [{ ok: true }];
@@ -26,9 +25,13 @@ test('page settings select provider for test, generation and repair without leak
       calls++;
       return calls === 1 ? SPOTS.slice(0, 1) : SPOTS.slice(1);
     } };
-  } });
-  assert.equal((await app.fetch(post('/api/test', { modelConfig: SETTINGS }))).status, 200);
-  const result = await app.fetch(post('/api/plan', { dest: '北京', days: 1, modelConfig: SETTINGS }));
+  } }), { model: SETTINGS });
+  const described = await (await app.fetch(new Request('http://local/api/admin/settings'))).json();
+  assert.deepEqual(described.model, { apiUrl: SETTINGS.apiUrl, model: SETTINGS.model, keyTail: '-key' });
+  assert.equal(JSON.stringify(described).includes(SETTINGS.apiKey), false);
+  // 测试连接不填 Key 时用已保存的
+  assert.equal((await app.fetch(post('/api/admin/settings/test', { apiUrl: SETTINGS.apiUrl, model: SETTINGS.model }))).status, 200);
+  const result = await app.fetch(post('/api/plan', { dest: '北京', days: 1, modelConfig: { ...SETTINGS, apiKey: 'forged' } }));
   assert.equal(result.status, 200);
   const text = await result.text();
   assert.equal(JSON.parse(text).trip.spots.length, 3);
@@ -38,88 +41,40 @@ test('page settings select provider for test, generation and repair without leak
   for (const config of selected) assert.equal(config.apiKey, SETTINGS.apiKey);
 });
 
-test('model and credential changes isolate plan cache', async () => {
+test('changing the admin model isolates plan cache', async () => {
   let calls = 0;
-  const app = createApp({ config: {}, providerFactory: () => ({ completeJSON: async prompt => { if (String(prompt).includes('人均花费')) return { spots: [] }; calls++; return SPOTS; } }) });
-  const input = { dest: '北京', days: 1, modelConfig: SETTINGS };
+  const app = await signIn(createApp({ config: {}, providerFactory: () => ({ completeJSON: async prompt => { if (String(prompt).includes('人均花费')) return { spots: [] }; calls++; return SPOTS; } }) }), { model: SETTINGS, pricing: { welcome: 10, plan: 0, ideas: 0, spot: 0, tips: 0 } });
+  const input = { dest: '北京', days: 1 };
   await app.fetch(post('/api/plan', input));
   const cached = await app.fetch(post('/api/plan', input));
   assert.equal((await cached.json()).cached, true);
-  await app.fetch(post('/api/plan', { ...input, modelConfig: { ...SETTINGS, model: 'another-model' } }));
-  await app.fetch(post('/api/plan', { ...input, modelConfig: { ...SETTINGS, apiKey: 'another-test-key' } }));
+  await app.fetch(jsonRequest('/api/admin/settings/model', { ...SETTINGS, model: 'another-model', apiKey: '' }, 'PUT'));
+  await app.fetch(post('/api/plan', input));
+  await app.fetch(jsonRequest('/api/admin/settings/model', { ...SETTINGS, model: 'another-model', apiKey: 'another-test-key' }, 'PUT'));
+  await app.fetch(post('/api/plan', input));
   assert.equal(calls, 3);
 });
 
-test('invalid settings fail before upstream and absent keys fail explicitly', async () => {
+test('invalid settings fail before upstream and missing model fails explicitly', async () => {
   assert.throws(() => validateModelSettings({ ...SETTINGS, apiUrl: 'file:///test' }), /HTTP/);
   assert.throws(() => validateModelSettings({ ...SETTINGS, apiKey: '' }), /API Key/);
   assert.throws(() => validateModelSettings({ ...SETTINGS, apiKey: 'key\nvalue' }), /换行/);
-  const app = createApp({ config: {} });
-  const response = await app.fetch(post('/api/test', {}));
+  const app = await signIn(createApp({ config: {} }));
+  const saved = await app.fetch(jsonRequest('/api/admin/settings/model', { ...SETTINGS, apiUrl: 'file:///etc' }, 'PUT'));
+  assert.equal(saved.status, 400);
+  const response = await app.fetch(post('/api/plan', { dest: '北京', days: 1 }));
   assert.equal(response.status, 400);
-  assert.match((await response.json()).error.message, /页面/);
+  assert.match((await response.json()).error.message, /后台配置模型/);
+  // 没配模型导致失败的积分要退回
+  const me = await (await app.fetch(new Request('http://local/api/auth/me'))).json();
+  assert.equal(me.user.points, 10);
 });
 
-test('saved browser settings restore endpoint, model and key across reloads', async () => {
-  const stored = new Map();
-  const setup = () => {
-    const nodes = Object.fromEntries(['modelApiUrl', 'modelName', 'modelApiKey', 'saveModelSettings', 'testModelSettings', 'modelList', 'fetchModelList', 'modelSettingsStatus']
-      .map(id => [id, { value: '', classList: { toggle() {} }, addEventListener(type, fn) { this[type] = fn; } }]));
-    const status = [];
-    const api = { configure(fn) { this.read = fn; }, test: async () => {} };
-    const context = { window: {}, URL, document: { querySelector: selector => nodes[selector.slice(1)] },
-      localStorage: { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) } };
-    vm.runInNewContext(readFileSync('public/model-settings.js', 'utf8'), context);
-    context.window.ModelSettings.init({ api, setStatus: (...args) => status.push(args) });
-    return { nodes, api, status };
-  };
-  const first = setup();
-  first.nodes.modelApiUrl.value = SETTINGS.apiUrl;
-  first.nodes.modelName.value = SETTINGS.model;
-  first.nodes.modelApiKey.value = SETTINGS.apiKey;
-  first.nodes.saveModelSettings.click();
-  assert.equal(first.api.read().apiKey, SETTINGS.apiKey);
-  assert.deepEqual(JSON.parse(stored.get('xunjing_model_settings')), SETTINGS);
-  const reloaded = setup();
-  assert.equal(reloaded.nodes.modelApiKey.value, SETTINGS.apiKey);
-  assert.deepEqual(JSON.parse(JSON.stringify(reloaded.api.read())), SETTINGS);
-  reloaded.nodes.modelApiKey.value = 'updated-test-key';
-  assert.equal(setup().nodes.modelApiKey.value, SETTINGS.apiKey);
-  reloaded.nodes.saveModelSettings.click();
-  assert.equal(setup().api.read().apiKey, 'updated-test-key');
-  stored.set('xunjing_model_settings', JSON.stringify({ apiUrl: SETTINGS.apiUrl, model: SETTINGS.model }));
-  const legacy = setup();
-  assert.equal(legacy.nodes.modelName.value, SETTINGS.model);
-  assert.equal(legacy.nodes.modelApiKey.value, '');
-  assert.throws(() => legacy.api.read(), /API Key/);
-});
-
-test('amap key is saved beside model settings and sent as page source config', () => {
-  const stored = new Map();
-  const nodes = Object.fromEntries(['modelApiUrl', 'modelName', 'modelApiKey', 'amapKey', 'saveModelSettings', 'testModelSettings', 'modelList', 'fetchModelList', 'modelSettingsStatus']
-    .map(id => [id, { value: '', classList: { toggle() {} }, addEventListener(type, fn) { this[type] = fn; } }]));
-  const api = { configure(model, sources) { this.read = model; this.sources = sources; } };
-  const init = () => {
-    const context = { window: {}, URL, document: { querySelector: selector => nodes[selector.slice(1)] },
-      localStorage: { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) } };
-    vm.runInNewContext(readFileSync('public/model-settings.js', 'utf8'), context);
-    context.window.ModelSettings.init({ api, setStatus() {} });
-  };
-  init();
-  assert.equal(api.sources(), undefined);
-  Object.assign(nodes.modelApiUrl, { value: SETTINGS.apiUrl });
-  Object.assign(nodes.modelApiKey, { value: SETTINGS.apiKey });
-  nodes.amapKey.value = ' amapkey123 ';
-  nodes.saveModelSettings.click();
-  nodes.amapKey.value = '';
-  init();
-  assert.equal(nodes.amapKey.value, 'amapkey123');
-  assert.deepEqual(JSON.parse(JSON.stringify(api.sources())), { amapKey: 'amapkey123' });
-});
-
-test('server rejects malformed amap keys from the page', async () => {
-  const app = createApp({ config: {} });
-  const response = await app.fetch(post('/api/plan', { dest: '北京', days: 1, modelConfig: SETTINGS, sourceConfig: { amapKey: 'bad key!' } }));
+test('server rejects malformed amap keys in the admin page', async () => {
+  const app = await signIn(createApp({ config: {} }));
+  const response = await app.fetch(jsonRequest('/api/admin/settings/amap', { amapKey: 'bad key!' }, 'PUT'));
   assert.equal(response.status, 400);
   assert.match((await response.json()).error.message, /高德 Key/);
+  const cleared = await app.fetch(jsonRequest('/api/admin/settings/amap', { clear: true }, 'PUT'));
+  assert.equal((await cleared.json()).amap, null);
 });

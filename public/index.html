@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/source-view.css">
   <link rel="stylesheet" href="/responsive.css">
-  <link rel="stylesheet" href="/model-settings.css">
+  <link rel="stylesheet" href="/account.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
   <script src="/planner-core.js" defer></script>
   <script src="/api-client.js" defer></script>
@@ -23,7 +23,7 @@
   <script src="/trip-model.js" defer></script>
   <script src="/trip-tools.js" defer></script>
   <script src="/share-image.js" defer></script>
-  <script src="/model-settings.js" defer></script>
+  <script src="/account.js" defer></script>
   <script src="/idea-view.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
@@ -35,6 +35,7 @@
     </button>
     <nav class="top-actions" aria-label="页面操作">
       <button class="ghost-btn" type="button" data-action="history">档案</button>
+      <div class="account-area" id="accountArea"></div>
       <button class="icon-btn" type="button" data-action="theme" aria-label="切换深色模式">◐</button>
     </nav>
   </header>
@@ -47,23 +48,6 @@
         <p class="hero-subtitle">输入城市，生成完整上午/下午/晚上行程，自动校验缺失、补全坐标、绘制地图，还能逐站替换。</p>
       </div>
 
-      <details class="model-settings" open>
-        <summary>模型与数据源配置<span id="modelSummary" class="model-summary"></span></summary>
-        <div class="model-settings-grid">
-          <label class="field"><span>接口地址（完整的 Chat Completions URL）</span><input id="modelApiUrl" type="url" autocomplete="off" placeholder="https://api.deepseek.com/v1/chat/completions"></label>
-          <label class="field"><span>模型名称（可手动填写）</span><input id="modelName" autocomplete="off" placeholder="deepseek-chat"></label>
-          <label class="field hidden" id="modelListField"><span>已获取的模型</span><select id="modelList"><option value="">选择模型</option></select></label>
-          <label class="field"><span>API Key</span><input id="modelApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="填写 API Key"></label>
-          <label class="field"><span>高德 Web 服务 Key（可选，显示评分和人均）</span><input id="amapKey" type="password" autocomplete="off" spellcheck="false" placeholder="高德开放平台创建、服务平台选“Web服务”的 Key"></label>
-        </div>
-        <p>点击保存后，接口地址、模型名称、API Key 和高德 Key 会保存在当前浏览器本地，刷新或重新打开后自动载入，不会写入行程或分享链接。小红书和大众点评无需配置，景点卡片提供官方站内搜索链接。</p>
-        <div class="model-settings-actions">
-          <button class="primary-btn" id="saveModelSettings" type="button">保存配置</button>
-          <button class="ghost-btn" id="testModelSettings" type="button">测试连接</button>
-          <button class="ghost-btn" id="fetchModelList" type="button">获取模型</button>
-        </div>
-        <p id="modelSettingsStatus" role="status" aria-live="polite">填写接口地址和 API Key 后，点击“获取模型”。</p>
-      </details>
       <div class="mode-switch" role="tablist" aria-label="规划方式">
         <button type="button" role="tab" data-mode="plan" aria-selected="true">我有目的地</button>
         <button type="button" role="tab" data-mode="ideas" aria-selected="false">✨ 推荐去哪玩</button>
@@ -132,6 +116,7 @@
         <div class="idea-grid" id="ideaGrid"></div>
       </section>
 
+      <p class="cost-note hidden" id="costNote"></p>
       <div class="example-strip" aria-label="示例路线">
         <button type="button" data-example="重庆|3|美食夜景">重庆 3 日夜景美食</button>
         <button type="button" data-example="北京|2|亲子轻松">北京 2 日亲子</button>
@@ -214,6 +199,53 @@
         <button class="ghost-btn" type="button" data-share="native" hidden>分享到…</button>
       </div>
       <p class="share-note" id="shareNote" role="status"></p>
+    </div>
+  </dialog>
+
+  <dialog id="authDialog" class="account-dialog" aria-labelledby="authTitle">
+    <form class="dialog-body" id="authForm">
+      <div class="account-head">
+        <h2 id="authTitle">登录寻境</h2>
+        <button class="icon-btn" type="button" data-account="close" aria-label="关闭">×</button>
+      </div>
+      <p class="account-hint hidden" id="authHint"></p>
+      <label class="field"><span>邮箱</span><input id="authEmail" type="email" autocomplete="email" required maxlength="254"></label>
+      <label class="field"><span>密码（至少 8 位）</span><input id="authPassword" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
+      <p class="account-note hidden" id="authNote"></p>
+      <p class="account-message" id="authMessage" role="status"></p>
+      <button class="primary-btn account-submit" id="authSubmit" type="submit">登录</button>
+      <button class="link-btn" id="authSwitch" type="button" data-account="switch-auth">没有账号？注册一个</button>
+    </form>
+  </dialog>
+
+  <dialog id="accountDialog" class="account-dialog" aria-labelledby="accountTitle">
+    <div class="dialog-body">
+      <div class="account-head">
+        <div><h2 id="accountTitle">我的账号</h2><p class="poi-sub"><span id="accountEmail"></span> · <span id="accountRole"></span></p></div>
+        <button class="icon-btn" type="button" data-account="close" aria-label="关闭">×</button>
+      </div>
+      <div class="balance-card"><span>积分余额</span><b id="accountPoints">0</b><small id="accountPricing"></small></div>
+      <form class="redeem-row" id="redeemForm">
+        <input id="redeemCode" autocomplete="off" spellcheck="false" placeholder="输入兑换码 XJ-XXXX-XXXX-XXXX" aria-label="兑换码" required>
+        <button class="primary-btn" type="submit">兑换</button>
+      </form>
+      <p class="account-message" id="redeemMessage" role="status"></p>
+      <a class="link-btn hidden" id="buyLink" href="#" target="_blank" rel="noopener">没有兑换码？去购买 →</a>
+      <h3 class="account-sub">积分记录</h3>
+      <ul class="ledger-list" id="ledgerList"></ul>
+      <details class="password-box">
+        <summary>修改密码</summary>
+        <form id="passwordForm">
+          <label class="field"><span>原密码</span><input id="oldPassword" type="password" autocomplete="current-password" required></label>
+          <label class="field"><span>新密码（至少 8 位）</span><input id="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+          <button class="ghost-btn" type="submit">保存新密码</button>
+          <p class="account-message" id="passwordMessage" role="status"></p>
+        </form>
+      </details>
+      <menu>
+        <a class="ghost-btn hidden" id="accountAdmin" href="/admin">后台管理</a>
+        <button class="ghost-btn" type="button" data-account="logout">退出登录</button>
+      </menu>
     </div>
   </dialog>
 

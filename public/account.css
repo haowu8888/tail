@@ -1,0 +1,64 @@
+/* 顶栏账号区 */
+.account-area { display: flex; align-items: center; gap: 10px; }
+.account-area .primary-btn { padding: 0 16px; }
+.admin-link { display: inline-flex; align-items: center; text-decoration: none; }
+.points-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--brand) 40%, var(--line-strong));
+  border-radius: 12px;
+  color: var(--brand-dark);
+  background: color-mix(in srgb, var(--brand) 10%, var(--panel-solid));
+  line-height: 44px;
+}
+.dark .points-chip { color: var(--brand); }
+.points-chip b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.points-chip span { font-size: 12px; font-weight: 800; }
+
+.cost-note { margin: 12px 0 0; color: rgba(255, 255, 255, 0.82); font-size: 13px; font-weight: 700; }
+
+/* 登录 / 账号弹窗 */
+.account-dialog .dialog-body { display: grid; gap: 12px; width: min(440px, calc(100vw - 32px)); }
+.account-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.account-head h2 { margin: 0; font-size: 22px; }
+.account-head .poi-sub { margin: 4px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.account-hint, .account-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1.6; }
+.account-note { color: var(--brand-dark); background: color-mix(in srgb, var(--brand) 10%, transparent); }
+.dark .account-note { color: var(--brand); }
+.account-message { min-height: 0; margin: 0; color: var(--brand-dark); font-size: 13px; }
+.account-message:empty { display: none; }
+.account-message.error { color: var(--danger); }
+.account-submit { width: 100%; }
+.link-btn { justify-self: center; padding: 4px; border: 0; color: var(--brand-dark); background: none; font-size: 13px; font-weight: 800; text-decoration: none; }
+.dark .link-btn { color: var(--brand); }
+
+.balance-card { display: grid; gap: 2px; padding: 16px; border-radius: 16px; color: #fff; background: linear-gradient(135deg, var(--brand-dark), color-mix(in srgb, var(--brand-dark) 60%, var(--accent))); }
+.balance-card span { font-size: 12px; font-weight: 800; opacity: .85; }
+.balance-card b { font-size: 36px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.balance-card small { font-size: 12px; opacity: .85; line-height: 1.5; }
+.redeem-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.redeem-row .primary-btn { padding: 0 18px; }
+.account-sub { margin: 6px 0 0; font-size: 14px; }
+.ledger-list { display: grid; gap: 2px; max-height: 220px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.ledger-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.ledger-list li.muted { color: var(--muted); }
+.ledger-list span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ledger-list b { margin-right: 6px; }
+.ledger-list small { color: var(--muted); }
+.ledger-list em { flex-shrink: 0; font-style: normal; font-weight: 900; font-variant-numeric: tabular-nums; }
+.ledger-list em.plus { color: var(--brand-dark); }
+.dark .ledger-list em.plus { color: var(--brand); }
+.ledger-list em.minus { color: var(--accent); }
+.password-box summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 800; }
+.password-box form { display: grid; gap: 10px; margin-top: 10px; }
+.account-dialog menu { margin-top: 4px; }
+.account-dialog menu .ghost-btn { display: inline-flex; align-items: center; text-decoration: none; }
+
+@media (max-width: 640px) {
+  .admin-link { display: none; }
+  .account-area .primary-btn, .points-chip { min-height: 40px; line-height: 40px; padding: 0 12px; }
+}
+@media print { .account-area, .cost-note { display: none; } }

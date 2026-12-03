@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { signIn } from './test-session.mjs';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -14,18 +15,18 @@ const SPOTS = ['上午', '下午', '晚上'].map((period, index) => ({
   day: '第1天', period, name: String(index), lat: 30, lng: 104
 }));
 
-test('test endpoint limits calls and ignores forged forwarding headers', OPTIONS, async () => {
+test('paid endpoints limit calls per account and ignore forged forwarding headers', OPTIONS, async () => {
   let calls = 0;
-  const app = createApp({ config: { rateLimitMax: 1 }, provider: {
-    completeJSON: async () => { calls++; return []; }
-  } });
-  const request = ip => new Request('http://local/api/test', {
-    method: 'POST', headers: { 'x-forwarded-for': ip }
+  const app = await signIn(createApp({ config: { rateLimitMax: 1 }, provider: {
+    completeJSON: async () => { calls++; return { summary: '好玩' }; }
+  } }));
+  const request = ip => new Request('http://local/api/spot-tips', {
+    method: 'POST', headers: { 'x-forwarded-for': ip, 'content-type': 'application/json' }, body: JSON.stringify({ dest: '北京', name: `故宫${ip}` })
   });
   assert.equal((await app.fetch(request('1'), { remoteAddress: 'real' })).status, 200);
   assert.equal((await app.fetch(request('2'), { remoteAddress: 'real' })).status, 429);
-  assert.equal((await app.fetch(request('2'), { remoteAddress: 'other' })).status, 200);
-  assert.equal(calls, 2);
+  assert.equal((await app.fetch(request('3'), { remoteAddress: 'other' })).status, 429);
+  assert.equal(calls, 1);
 });
 
 test('missing schedule fields and unsafe source URLs are rejected', () => {

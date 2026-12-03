@@ -1,0 +1,211 @@
+(function (root) {
+  'use strict';
+
+  const $ = selector => document.querySelector(selector);
+  const TYPE_LABELS = { grant: '赠送', consume: '消耗', refund: '退回', adjust: '调整', redeem: '兑换' };
+  const PRICE_LABELS = { plan: '生成行程', ideas: '推荐去哪玩', spot: '替换景点', tips: '游玩参考' };
+  const state = { user: null, config: null, needsAdmin: false, mode: 'login' };
+  let api;
+
+  async function init(options) {
+    api = options.api;
+    bind();
+    root.addEventListener('xunjing:auth-required', () => {
+      if (state.user) refresh();
+      else openAuth('login', '登录后才能使用 AI 规划，第一次用请先注册。');
+    });
+    root.addEventListener('xunjing:points', () => { if (state.user) refresh(); });
+    try {
+      state.config = await api.config();
+    } catch (error) {
+      console.warn('读取站点配置失败', error);
+    }
+    await refresh();
+  }
+
+  async function refresh() {
+    try {
+      const data = await api.get('/api/auth/me');
+      state.user = data.user;
+      state.needsAdmin = data.needsAdmin;
+    } catch (error) {
+      console.warn('读取登录状态失败', error);
+    }
+    render();
+    return state.user;
+  }
+
+  function bind() {
+    document.addEventListener('click', event => {
+      const target = event.target.closest('[data-account]');
+      if (!target) return;
+      const actions = {
+        login: () => openAuth('login'),
+        register: () => openAuth('register'),
+        open: openAccount,
+        logout,
+        'switch-auth': () => setMode(state.mode === 'login' ? 'register' : 'login'),
+        close: () => target.closest('dialog')?.close()
+      };
+      actions[target.dataset.account]?.();
+    });
+    $('#authForm').addEventListener('submit', submitAuth);
+    $('#redeemForm').addEventListener('submit', submitRedeem);
+    $('#passwordForm').addEventListener('submit', submitPassword);
+  }
+
+  function render() {
+    const user = state.user;
+    const area = $('#accountArea');
+    if (!user) {
+      area.innerHTML = '<button class="primary-btn account-login" type="button" data-account="login">登录</button>';
+    } else {
+      area.innerHTML = `${user.role === 'admin' ? '<a class="ghost-btn admin-link" href="/admin">后台</a>' : ''}
+        <button class="points-chip" type="button" data-account="open" title="${escapeHTML(user.email)}"><b>${user.points}</b><span>积分</span></button>`;
+    }
+    renderPricing();
+  }
+
+  // 首屏提示每项操作要多少积分
+  function renderPricing() {
+    const note = $('#costNote');
+    const pricing = state.config?.pricing;
+    if (!note || !pricing) return;
+    const parts = Object.entries(PRICE_LABELS).filter(([key]) => pricing[key] > 0).map(([key, label]) => `${label} ${pricing[key]} 积分`);
+    const welcome = !state.user && state.config.welcome > 0 ? `注册送 ${state.config.welcome} 积分` : '';
+    note.textContent = [parts.join(' · '), welcome].filter(Boolean).join('，');
+    note.classList.toggle('hidden', !note.textContent);
+  }
+
+  function ensure(reason) {
+    if (state.user) return true;
+    openAuth(state.needsAdmin ? 'register' : 'login', reason || '登录后才能使用 AI 规划。');
+    return false;
+  }
+
+  function openAuth(mode, hint = '') {
+    setMode(mode);
+    $('#authHint').textContent = hint;
+    $('#authHint').classList.toggle('hidden', !hint);
+    setMessage('#authMessage', '');
+    const dialog = $('#authDialog');
+    if (!dialog.open) dialog.showModal();
+    $('#authEmail').focus();
+  }
+
+  function setMode(mode) {
+    state.mode = mode;
+    const register = mode === 'register';
+    $('#authTitle').textContent = register ? '注册寻境账号' : '登录寻境';
+    $('#authSubmit').textContent = register ? '注册并登录' : '登录';
+    $('#authSwitch').textContent = register ? '已有账号？去登录' : '没有账号？注册一个';
+    $('#authPassword').autocomplete = register ? 'new-password' : 'current-password';
+    const notes = [];
+    if (register && state.needsAdmin) notes.push('还没有管理员：第一个注册的账号就是管理员。');
+    if (register && state.config?.welcome > 0) notes.push(`注册即送 ${state.config.welcome} 积分。`);
+    if (register && state.config && !state.config.allowRegister && !state.needsAdmin) notes.push('当前暂未开放注册。');
+    $('#authNote').textContent = notes.join('');
+    $('#authNote').classList.toggle('hidden', !notes.length);
+  }
+
+  async function submitAuth(event) {
+    event.preventDefault();
+    const button = $('#authSubmit');
+    button.disabled = true;
+    setMessage('#authMessage', '');
+    try {
+      const payload = { email: $('#authEmail').value.trim(), password: $('#authPassword').value };
+      const { user } = await api.post(state.mode === 'register' ? '/api/auth/register' : '/api/auth/login', payload);
+      state.user = user;
+      state.needsAdmin = false;
+      $('#authPassword').value = '';
+      $('#authDialog').close();
+      render();
+      if (user.role === 'admin' && state.mode === 'register') root.location.href = '/admin';
+    } catch (error) {
+      setMessage('#authMessage', error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function logout() {
+    try { await api.post('/api/auth/logout'); } catch (error) { console.warn('退出失败', error); }
+    state.user = null;
+    $('#accountDialog').close();
+    render();
+  }
+
+  async function openAccount() {
+    const user = await refresh();
+    if (!user) return openAuth('login');
+    $('#accountEmail').textContent = user.email;
+    $('#accountRole').textContent = user.role === 'admin' ? '管理员' : '用户';
+    $('#accountPoints').textContent = user.points;
+    $('#accountAdmin').classList.toggle('hidden', user.role !== 'admin');
+    const buy = $('#buyLink');
+    buy.href = state.config?.buyUrl || '#';
+    buy.classList.toggle('hidden', !state.config?.buyUrl);
+    const pricing = state.config?.pricing || {};
+    $('#accountPricing').textContent = Object.entries(PRICE_LABELS).map(([key, label]) => `${label} ${pricing[key] ? `${pricing[key]} 积分` : '免费'}`).join(' · ');
+    setMessage('#redeemMessage', '');
+    setMessage('#passwordMessage', '');
+    $('#accountDialog').showModal();
+    loadLedger();
+  }
+
+  async function loadLedger() {
+    const list = $('#ledgerList');
+    list.innerHTML = '<li class="muted">加载中…</li>';
+    try {
+      const { items } = await api.get('/api/me/ledger');
+      list.innerHTML = items.length ? items.map(item => `
+        <li><span><b>${escapeHTML(TYPE_LABELS[item.type] || item.type)}</b>${escapeHTML(item.note)}<small>${formatTime(item.createdAt)}</small></span>
+        <em class="${item.points > 0 ? 'plus' : 'minus'}">${item.points > 0 ? '+' : ''}${item.points}</em></li>`).join('')
+        : '<li class="muted">还没有积分记录</li>';
+    } catch (error) {
+      list.innerHTML = `<li class="muted">${escapeHTML(error.message)}</li>`;
+    }
+  }
+
+  async function submitRedeem(event) {
+    event.preventDefault();
+    const input = $('#redeemCode');
+    try {
+      const { points, balance } = await api.post('/api/me/redeem', { code: input.value });
+      input.value = '';
+      setMessage('#redeemMessage', `兑换成功，增加 ${points} 积分。`);
+      $('#accountPoints').textContent = balance;
+      await refresh();
+      loadLedger();
+    } catch (error) {
+      setMessage('#redeemMessage', error.message, true);
+    }
+  }
+
+  async function submitPassword(event) {
+    event.preventDefault();
+    try {
+      await api.post('/api/me/password', { oldPassword: $('#oldPassword').value, newPassword: $('#newPassword').value });
+      event.target.reset();
+      setMessage('#passwordMessage', '密码已修改，其他设备上的登录已退出。');
+    } catch (error) {
+      setMessage('#passwordMessage', error.message, true);
+    }
+  }
+
+  function setMessage(selector, text, isError = false) {
+    const node = $(selector);
+    node.textContent = text;
+    node.classList.toggle('error', isError);
+  }
+
+  function formatTime(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function escapeHTML(value) { return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])); }
+
+  root.Account = { init, ensure, refresh, get user() { return state.user; } };
+})(window);

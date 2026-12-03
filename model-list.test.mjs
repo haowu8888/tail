@@ -1,21 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { signIn } from './test-session.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { createApp } = require('./src/server/app.cjs');
 const { modelsUrl, createModelLister } = require('./src/server/model-list.cjs');
 const CONNECTION = { apiUrl: 'https://example.test/custom/v1/chat/completions?tenant=a', apiKey: 'test-key' };
-const request = config => new Request('http://local/api/models', {
-  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ modelConfig: config })
+const request = config => new Request('http://local/api/admin/settings/models', {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(config)
 });
 
 test('model list preserves API prefix and query, authenticates without requiring model name', async () => {
-  const app = createApp({ fetchImpl: async (url, options) => {
+  const app = await signIn(createApp({ fetchImpl: async (url, options) => {
     assert.equal(url.href, 'https://example.test/custom/v1/models?tenant=a');
     assert.equal(options.headers.authorization, 'Bearer test-key');
     return Response.json({ data: [{ id: 'model-b' }, { id: 'model-a' }, { id: 'model-b' }] });
-  } });
+  } }));
   const response = await app.fetch(request(CONNECTION));
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { models: ['model-a', 'model-b'] });
@@ -30,7 +31,7 @@ for (const [label, response, code] of [
   ['empty', () => Response.json({ data: [] }), 'EMPTY_MODEL_LIST']
 ]) {
   test(`model list reports ${label} explicitly`, async () => {
-    const app = createApp({ fetchImpl: async () => response() });
+    const app = await signIn(createApp({ fetchImpl: async () => response() }));
     const result = await app.fetch(request(CONNECTION));
     assert.ok(result.status >= 400);
     const body = await result.json();

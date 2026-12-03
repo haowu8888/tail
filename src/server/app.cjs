@@ -17,8 +17,15 @@ const { createWeather } = require('./weather.cjs');
 const { createShareStore } = require('./share-store.cjs');
 const { createSpotLookup } = require('./spot-lookup.cjs');
 const { createDestinationIdeas, SCOPES } = require('./destination-ideas.cjs');
-const { validateModelSettings, validateSourceSettings, createConfiguredProvider } = require('./model-settings.cjs');
+const { createConfiguredProvider } = require('./model-settings.cjs');
 const { httpError, json, errorResponse } = require('./http-errors.cjs');
+const { openDatabase } = require('./db.cjs');
+const { createAccounts } = require('./accounts.cjs');
+const { createRedeem } = require('./redeem.cjs');
+const { createSettingsStore } = require('./settings-store.cjs');
+const { createAccountRoutes, unauthorized } = require('./account-routes.cjs');
+const { createAdminRoutes } = require('./admin-routes.cjs');
+const { readSessionToken, assertSameOrigin, clientIp } = require('./session.cjs');
 const PlannerCore = require('../../planner-core.js');
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -64,103 +71,133 @@ function createApp(options = {}) {
     const enforceRateLimit = createRateLimiter(config);
     const listModels = createModelLister({ config, fetchImpl: options.fetchImpl || globalThis.fetch });
     const buildTips = createSpotTips({ config, provider });
-    const services = { provider, buildTrip, buildTips, listModels, lookupSpot, suggestIdeas, legPlanner, weather, shares };
+    // 不传数据库路径时用内存库（测试）；服务端由 server.cjs 传 data/app.sqlite
+    const db = options.db || openDatabase(options.databasePath);
+    const settings = createSettingsStore({ db });
+    const accounts = createAccounts({ db, settings });
+    const redeem = createRedeem({ db, accounts });
+    const accountRoutes = createAccountRoutes({ accounts, redeem, config });
+    const adminRoutes = createAdminRoutes({ db, accounts, redeem, settings, provider, listModels });
+    const services = { provider, buildTrip, buildTips, lookupSpot, suggestIdeas, legPlanner, weather, shares, settings, accounts, accountRoutes, adminRoutes };
     const fetch = (request, context = {}) => routeRequest({ request, context, config, services, publicDir, enforceRateLimit });
     function listen(port, callback) {
         return createHttpServer(fetch).listen(port, callback);
     }
-    return { fetch, listen };
+    return { fetch, listen, db };
 }
 
 async function routeRequest({ request, context, config, services, publicDir, enforceRateLimit }) {
-    const { provider, buildTrip, buildTips, listModels } = services;
+    const { buildTrip, buildTips, settings, accounts } = services;
     try {
         const { pathname } = new URL(request.url);
         if (pathname === '/health') return json({ ok: true });
-        if (pathname === '/api/config') return json(clientConfig(config));
-        if (pathname === '/api/models' && request.method === 'POST') {
-            enforceRateLimit(context);
-            const raw = await readJSON(request);
-            return json(await listModels(raw?.modelConfig, request.signal));
-        }
-        if (pathname === '/api/test' && request.method === 'POST') {
-            enforceRateLimit(context);
-            const raw = request.body ? await readJSON(request) : {};
-            await provider.completeJSON('输出 [{"ok":true}]', 0, {
-                signal: request.signal, modelConfig: validateModelSettings(raw.modelConfig)
-            });
-            return json({ ok: true });
-        }
+        if (request.method === 'GET' && !pathname.startsWith('/api/')) return await serveStatic(pathname, publicDir);
+        assertSameOrigin(request);
+        const user = accounts.resolve(readSessionToken(request));
+        if (pathname === '/api/config') return json(clientConfig(config, settings));
+        const routed = await services.accountRoutes({ request, context, pathname, user, readJSON })
+            || await services.adminRoutes({ request, pathname, user, readJSON });
+        if (routed) return routed;
+        const shareMatch = pathname.match(/^\/api\/share\/([^/]+)$/);
+        if (shareMatch && request.method === 'GET') return json({ trip: await services.shares.load(shareMatch[1]) });
+        // 以下接口都要登录：模型和高德 Key 用后台配置，按次扣积分
+        if (request.method === 'POST' && !user) throw unauthorized();
+        const server = { modelConfig: settings.model(), sourceConfig: settings.sourceConfig() };
+        const paid = (action, detail, run) => runPaid({ accounts, user, action, detail, signal: request.signal, run });
         if (pathname === '/api/spot-tips' && request.method === 'POST') {
-            enforceRateLimit(context);
-            const raw = await readJSON(request);
-            return json({ tips: await buildTips(validateTipsInput(raw), { signal: request.signal }) });
+            enforceRateLimit(request, context, user);
+            const input = { ...validateTipsInput(await readJSON(request)), ...server };
+            return json({ tips: await paid('tips', input.name, () => buildTips(input, { signal: request.signal })) });
         }
         if (pathname === '/api/spot' && request.method === 'POST') {
-            enforceRateLimit(context);
-            const raw = await readJSON(request);
-            return json({ spot: await services.lookupSpot(validateSpotInput(raw), { signal: request.signal }) });
+            enforceRateLimit(request, context, user);
+            const input = { ...validateSpotInput(await readJSON(request)), ...server };
+            return json({ spot: await paid('spot', input.name, () => services.lookupSpot(input, { signal: request.signal })) });
         }
         if (pathname === '/api/ideas' && request.method === 'POST') {
-            enforceRateLimit(context);
-            const raw = await readJSON(request);
-            return json(await services.suggestIdeas(validateIdeasInput(raw), { signal: request.signal }));
+            enforceRateLimit(request, context, user);
+            const input = { ...validateIdeasInput(await readJSON(request)), ...server };
+            return json(await paid('ideas', input.origin ? `从${input.origin}出发` : '', () => services.suggestIdeas(input, { signal: request.signal })));
         }
         if (pathname === '/api/legs' && request.method === 'POST') {
-            enforceRateLimit(context);
+            enforceRateLimit(request, context, user);
             const raw = await readJSON(request);
-            const amapKey = requireAmapKey(raw);
+            const amapKey = requireAmapKey(settings);
             const legs = await services.legPlanner.planLegs(validatePairs(raw?.pairs), {
                 amapKey, signal: request.signal, transport: clean(raw?.transport, ''), city: clean(raw?.city, '')
             });
             return json({ legs });
         }
         if (pathname === '/api/weather' && request.method === 'POST') {
-            enforceRateLimit(context);
+            enforceRateLimit(request, context, user);
             const raw = await readJSON(request);
-            const amapKey = requireAmapKey(raw);
+            const amapKey = requireAmapKey(settings);
             const dest = clean(raw?.dest, '');
             const adcode = /^\d{6}$/.test(String(raw?.adcode || '')) ? String(raw.adcode) : '';
             if (!dest && !adcode) throw badRequest('目的地不能为空');
             return json(await services.weather.lookup({ dest, adcode, amapKey, signal: request.signal }));
         }
         if (pathname === '/api/share' && request.method === 'POST') {
-            enforceRateLimit(context);
+            enforceRateLimit(request, context, user);
             const raw = await readJSON(request);
             return json({ id: await services.shares.save(raw?.trip) });
         }
-        const shareMatch = pathname.match(/^\/api\/share\/([^/]+)$/);
-        if (shareMatch && request.method === 'GET') return json({ trip: await services.shares.load(shareMatch[1]) });
         const isPlan = pathname === '/api/plan' || pathname === '/api/plan/stream';
         if (isPlan && request.method === 'POST') {
-            enforceRateLimit(context);
-            const input = await readPlanInput(request);
-            if (pathname.endsWith('/stream')) return createPlanStream({ input, buildTrip, signal: request.signal });
-            const trip = await buildTrip(input, { signal: request.signal });
+            enforceRateLimit(request, context, user);
+            const input = { ...validatePlanInput(await readJSON(request)), ...server };
+            const charge = accounts.charge(user, 'plan', `${input.dest} ${input.days} 天`);
+            const charged = (value, options) => refundOnFailure({ accounts, charge, signal: options.signal, run: () => buildTrip(value, options) });
+            if (pathname.endsWith('/stream')) return createPlanStream({ input, buildTrip: charged, signal: request.signal });
+            const trip = await charged(input, { signal: request.signal });
             return json({ trip, cached: Boolean(trip.cached) });
         }
-        if (request.method === 'GET') return await serveStatic(pathname, publicDir);
+        if (pathname.startsWith('/api/')) throw httpError({ status: 404, code: 'NOT_FOUND', message: '接口不存在' });
         throw httpError({ status: 405, code: 'METHOD_NOT_ALLOWED', message: '不支持的请求方法' });
     } catch (error) {
         return errorResponse(error);
     }
 }
 
-function clientConfig(config) {
+function clientConfig(config, settings) {
+    const { welcome, ...pricing } = settings.pricing();
+    const site = settings.site();
     return {
         sources: {
             xiaohongshu: Boolean(config.xhsSearchApiUrl),
             dianping: Boolean(config.dianpingSearchApiUrl)
-        }
+        },
+        modelReady: Boolean(settings.model()),
+        amap: Boolean(settings.amapKey()),
+        pricing,
+        welcome,
+        allowRegister: site.allowRegister,
+        buyUrl: site.buyUrl
     };
 }
 
+// 先扣积分再调用；失败（不是用户自己取消）就退回
+async function runPaid({ accounts, user, action, detail, signal, run }) {
+    const charge = accounts.charge(user, action, detail);
+    return refundOnFailure({ accounts, charge, signal, run });
+}
+
+async function refundOnFailure({ accounts, charge, signal, run }) {
+    try {
+        return await run();
+    } catch (error) {
+        if (!signal?.aborted) accounts.refund(charge);
+        throw error;
+    }
+}
+
+// 登录用户按账号限流，其余按客户端 IP
 function createRateLimiter(config) {
     const buckets = new Map();
     const max = Number(config.rateLimitMax || DEFAULT_RATE_LIMIT_MAX);
     const windowMs = Number(config.rateLimitWindowMs || DEFAULT_RATE_LIMIT_WINDOW_MS);
-    return context => {
-        const ip = context.remoteAddress || 'local';
+    return (request, context, user) => {
+        const ip = user ? `user:${user.id}` : clientIp(request, context, config);
         const now = Date.now();
         for (const [key, value] of buckets) {
             if (value.resetAt <= now) buckets.delete(key);
@@ -174,10 +211,6 @@ function createRateLimiter(config) {
             throw httpError({ status: 429, code: 'RATE_LIMITED', message: '请求太频繁，请稍后再试。' });
         }
     };
-}
-
-async function readPlanInput(request) {
-    return validatePlanInput(await readJSON(request));
 }
 
 async function readJSON(request) {
@@ -201,8 +234,6 @@ function validatePlanInput(raw) {
         dest,
         days,
         ...(startDate ? { startDate } : {}),
-        modelConfig: validateModelSettings(raw?.modelConfig),
-        sourceConfig: validateSourceSettings(raw?.sourceConfig),
         preferences: {
             pace: clean(raw?.preferences?.pace, '标准'),
             budget: clean(raw?.preferences?.budget, '均衡'),
@@ -229,8 +260,6 @@ function validateSpotInput(raw) {
         dest,
         name,
         near,
-        modelConfig: validateModelSettings(raw?.modelConfig),
-        sourceConfig: validateSourceSettings(raw?.sourceConfig),
         preferences: { budget: clean(raw?.preferences?.budget, '均衡') }
     };
 }
@@ -248,8 +277,6 @@ function validateIdeasInput(raw) {
         scope: Object.hasOwn(SCOPES, raw?.scope) ? raw.scope : 'any',
         wish: String(raw?.wish || '').trim().slice(0, MAX_WISH_LENGTH),
         exclude,
-        modelConfig: validateModelSettings(raw?.modelConfig),
-        sourceConfig: validateSourceSettings(raw?.sourceConfig),
         preferences: {
             pace: clean(raw?.preferences?.pace, '标准'),
             budget: clean(raw?.preferences?.budget, '均衡'),
@@ -259,9 +286,9 @@ function validateIdeasInput(raw) {
     };
 }
 
-function requireAmapKey(raw) {
-    const amapKey = validateSourceSettings(raw?.sourceConfig)?.amapKey;
-    if (!amapKey) throw badRequest('需要先在页面填写高德 Key');
+function requireAmapKey(settings) {
+    const amapKey = settings.amapKey();
+    if (!amapKey) throw badRequest('管理员还没有在后台配置高德 Key');
     return amapKey;
 }
 
@@ -276,7 +303,7 @@ function validateTipsInput(raw) {
     const dest = clean(raw?.dest, '');
     const name = clean(raw?.name, '');
     if (!dest || !name) throw badRequest('目的地和景点名称不能为空');
-    return { dest, name, category: clean(raw?.category, ''), modelConfig: validateModelSettings(raw?.modelConfig) };
+    return { dest, name, category: clean(raw?.category, '') };
 }
 
 function clean(value, defaultValue) {
@@ -288,7 +315,7 @@ function badRequest(message) {
 }
 
 async function serveStatic(pathname, publicDir) {
-    const requested = pathname === '/' ? '/index.html' : pathname;
+    const requested = pathname === '/' ? '/index.html' : pathname === '/admin' ? '/admin.html' : pathname;
     const allowedCore = path.join(ROOT, 'planner-core.js');
     const resolved = requested === '/planner-core.js'
         ? allowedCore

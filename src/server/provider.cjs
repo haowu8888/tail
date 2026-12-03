@@ -19,7 +19,7 @@ function createProvider(config, fetchImpl = globalThis.fetch) {
     if (typeof fetchImpl !== 'function') throw new Error('当前 Node 版本缺少 fetch');
     return {
         completeJSON(prompt, temperature = DEFAULT_TEMPERATURE, options = {}) {
-            if (!config.apiKey) throw new ProviderError('请在页面填写 API Key', 400);
+            if (!config.apiKey) throw new ProviderError('管理员还没有在后台配置模型', 400);
             return requestCompletion({ config, fetchImpl, prompt, temperature, signal: options.signal });
         }
     };

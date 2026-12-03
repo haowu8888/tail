@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import { signIn, MODEL } from './test-session.mjs';
 
 const require = createRequire(import.meta.url);
 const { createApp } = require('./src/server/app.cjs');
@@ -14,8 +15,12 @@ const SPOTS = Object.freeze([
     { day: '第1天', period: '晚上', name: '洪崖洞', lat: 29.562, lng: 106.585 }
 ]);
 
+// 测试按顺序执行，当前用例的会话 Cookie 放在这里给 requestOptions 用
+let cookie = '';
+
 async function startApp(t, provider) {
-    const app = createApp({ config: { cacheTtlMs: 0 }, provider });
+    const app = createApp({ config: { cacheTtlMs: 0 }, provider, providerFactory: () => provider });
+    ({ cookie } = await signIn(app));
     const server = app.listen(0);
     await once(server, 'listening');
     t.after(async () => {
@@ -28,7 +33,7 @@ async function startApp(t, provider) {
 function requestOptions(signal) {
     return {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', cookie },
         body: JSON.stringify(PLAN_INPUT),
         signal
     };
@@ -116,7 +121,7 @@ test('invalid JSON receives HTTP 400 before opening an SSE stream', TEST_OPTIONS
 test('connection test failures return structured HTTP errors', TEST_OPTIONS, async t => {
     const provider = { completeJSON: async () => { throw new Error('连接失败'); } };
     const baseUrl = await startApp(t, provider);
-    const response = await fetch(`${baseUrl}/api/test`, { method: 'POST' });
+    const response = await fetch(`${baseUrl}/api/admin/settings/test`, { ...requestOptions(), body: JSON.stringify(MODEL) });
     assert.equal(response.status, 500);
     assert.equal((await response.json()).error.message, '连接失败');
 });

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>寻境 - 后台管理</title>
+  <meta name="theme-color" content="#096245">
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/account.css">
+  <link rel="stylesheet" href="/admin.css">
+  <script src="/api-client.js" defer></script>
+  <script src="/admin.js" defer></script>
+</head>
+<body class="admin-page">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="回到寻境首页">
+      <span class="brand-mark">寻</span>
+      <span><strong>寻境后台</strong><small>用户 · 积分 · 配置</small></span>
+    </a>
+    <nav class="top-actions" aria-label="账号">
+      <span class="admin-who" id="adminWho"></span>
+      <a class="ghost-btn admin-link" href="/">回首页</a>
+      <button class="icon-btn" type="button" data-admin="theme" aria-label="切换深色模式">◐</button>
+    </nav>
+  </header>
+
+  <main class="admin-main">
+    <section class="admin-gate hidden" id="adminGate">
+      <form class="admin-card gate-card" id="gateForm">
+        <h1>管理员登录</h1>
+        <p class="muted" id="gateText">后台只有管理员能进。第一个注册的账号就是管理员。</p>
+        <label class="field"><span>邮箱</span><input id="gateEmail" type="email" autocomplete="email" required></label>
+        <label class="field"><span>密码</span><input id="gatePassword" type="password" autocomplete="current-password" required></label>
+        <p class="account-message" id="gateMessage" role="status"></p>
+        <button class="primary-btn" type="submit">登录</button>
+      </form>
+    </section>
+
+    <div class="admin-shell hidden" id="adminShell">
+      <nav class="admin-nav" role="tablist" aria-label="后台分区">
+        <button type="button" role="tab" data-tab="overview" aria-selected="true">概览</button>
+        <button type="button" role="tab" data-tab="users" aria-selected="false">用户</button>
+        <button type="button" role="tab" data-tab="ledger" aria-selected="false">积分流水</button>
+        <button type="button" role="tab" data-tab="redeem" aria-selected="false">兑换码</button>
+        <button type="button" role="tab" data-tab="settings" aria-selected="false">配置</button>
+      </nav>
+
+      <section class="admin-panel" data-panel="overview">
+        <div class="panel-head"><h2>概览</h2><button class="chip-btn" type="button" data-admin="reload">刷新</button></div>
+        <div class="setup-alerts" id="setupAlerts"></div>
+        <div class="stat-grid" id="statGrid"></div>
+      </section>
+
+      <section class="admin-panel hidden" data-panel="users">
+        <div class="panel-head">
+          <h2>用户</h2>
+          <form class="search-row" id="userSearch">
+            <input id="userQuery" type="search" placeholder="搜索邮箱" aria-label="搜索邮箱">
+            <button class="ghost-btn" type="submit">搜索</button>
+          </form>
+        </div>
+        <div class="table-wrap"><table class="admin-table">
+          <thead><tr><th>邮箱</th><th>角色</th><th class="num">积分</th><th>注册</th><th>最近登录</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="userRows"></tbody>
+        </table></div>
+        <div class="pager" id="userPager"></div>
+      </section>
+
+      <section class="admin-panel hidden" data-panel="ledger">
+        <div class="panel-head">
+          <h2>积分流水</h2>
+          <span class="filter-chip hidden" id="ledgerFilter"><span id="ledgerFilterText"></span><button type="button" data-admin="clear-ledger-filter" aria-label="看全部流水">×</button></span>
+        </div>
+        <div class="table-wrap"><table class="admin-table">
+          <thead><tr><th>时间</th><th>用户</th><th>类型</th><th class="num">变动</th><th class="num">余额</th><th>说明</th></tr></thead>
+          <tbody id="ledgerRows"></tbody>
+        </table></div>
+        <div class="pager" id="ledgerPager"></div>
+      </section>
+
+      <section class="admin-panel hidden" data-panel="redeem">
+        <div class="panel-head"><h2>兑换码</h2></div>
+        <form class="admin-card inline-form" id="redeemGenerate">
+          <label class="field"><span>每张积分</span><input id="codePoints" type="number" min="1" max="100000" value="20" required></label>
+          <label class="field"><span>张数</span><input id="codeCount" type="number" min="1" max="200" value="10" required></label>
+          <label class="field grow"><span>备注（可选，如渠道/批次）</span><input id="codeNote" maxlength="40"></label>
+          <button class="primary-btn" type="submit">生成</button>
+        </form>
+        <div class="admin-card code-output hidden" id="codeOutput">
+          <p><b>新兑换码只显示这一次</b>，请马上复制保存；系统里只存尾号。</p>
+          <textarea id="codeText" rows="6" readonly></textarea>
+          <button class="ghost-btn" type="button" data-admin="copy-codes">复制全部</button>
+        </div>
+        <div class="table-wrap"><table class="admin-table">
+          <thead><tr><th>尾号</th><th class="num">积分</th><th>备注</th><th>状态</th><th>使用者</th><th>生成时间</th><th>操作</th></tr></thead>
+          <tbody id="codeRows"></tbody>
+        </table></div>
+      </section>
+
+      <section class="admin-panel hidden" data-panel="settings">
+        <div class="panel-head"><h2>配置</h2></div>
+        <form class="admin-card settings-card" id="modelForm">
+          <h3>AI 模型</h3>
+          <p class="muted">所有用户共用这里的模型，生成行程、推荐、替换景点和游玩参考都用它。</p>
+          <label class="field"><span>接口地址（完整的 Chat Completions URL）</span><input id="modelApiUrl" type="url" autocomplete="off" required placeholder="https://api.deepseek.com/v1/chat/completions"></label>
+          <label class="field"><span>模型名称</span><input id="modelName" autocomplete="off" required placeholder="deepseek-chat"></label>
+          <label class="field hidden" id="modelListField"><span>已获取的模型</span><select id="modelList"><option value="">选择模型</option></select></label>
+          <label class="field"><span>API Key</span><input id="modelApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="填写 API Key"></label>
+          <p class="account-message" id="modelMessage" role="status"></p>
+          <div class="form-actions">
+            <button class="primary-btn" type="submit">保存</button>
+            <button class="ghost-btn" type="button" data-admin="test-model">测试连接</button>
+            <button class="ghost-btn" type="button" data-admin="fetch-models">获取模型</button>
+          </div>
+        </form>
+
+        <form class="admin-card settings-card" id="amapForm">
+          <h3>高德 Web 服务 Key</h3>
+          <p class="muted">可选。配置后行程显示真实路线、天气、评分和人均；在高德开放平台创建，服务平台选“Web服务”。</p>
+          <label class="field"><span>Key</span><input id="amapKey" type="password" autocomplete="off" spellcheck="false" placeholder="未配置"></label>
+          <p class="account-message" id="amapMessage" role="status"></p>
+          <div class="form-actions">
+            <button class="primary-btn" type="submit">保存</button>
+            <button class="ghost-btn" type="button" data-admin="clear-amap">清除</button>
+          </div>
+        </form>
+
+        <form class="admin-card settings-card" id="pricingForm">
+          <h3>积分规则</h3>
+          <p class="muted">每次操作扣的积分，填 0 就是免费。调用失败会自动退回。</p>
+          <div class="pricing-grid">
+            <label class="field"><span>注册赠送</span><input name="welcome" type="number" min="0" max="10000" required></label>
+            <label class="field"><span>生成行程</span><input name="plan" type="number" min="0" max="10000" required></label>
+            <label class="field"><span>推荐去哪玩</span><input name="ideas" type="number" min="0" max="10000" required></label>
+            <label class="field"><span>替换景点</span><input name="spot" type="number" min="0" max="10000" required></label>
+            <label class="field"><span>游玩参考</span><input name="tips" type="number" min="0" max="10000" required></label>
+          </div>
+          <p class="account-message" id="pricingMessage" role="status"></p>
+          <div class="form-actions"><button class="primary-btn" type="submit">保存</button></div>
+        </form>
+
+        <form class="admin-card settings-card" id="siteForm">
+          <h3>注册与充值</h3>
+          <label class="check-row"><input id="allowRegister" type="checkbox"> 开放注册（关闭后只有已有账号能登录）</label>
+          <label class="field"><span>购买兑换码链接（可选，显示在用户的账号窗口里）</span><input id="buyUrl" type="url" placeholder="https://"></label>
+          <p class="account-message" id="siteMessage" role="status"></p>
+          <div class="form-actions"><button class="primary-btn" type="submit">保存</button></div>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="actionDialog" class="account-dialog">
+    <form class="dialog-body" id="actionForm">
+      <div class="account-head">
+        <div><h2 id="actionTitle"></h2><p class="poi-sub" id="actionSub"></p></div>
+        <button class="icon-btn" type="button" data-admin="close-dialog" aria-label="关闭">×</button>
+      </div>
+      <div id="actionFields"></div>
+      <p class="account-message" id="actionMessage" role="status"></p>
+      <menu>
+        <button class="ghost-btn" type="button" data-admin="close-dialog">取消</button>
+        <button class="primary-btn" id="actionSubmit" type="submit">确认</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

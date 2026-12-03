@@ -1,5 +1,9 @@
 node_modules
 .git
 *.log
-*.test.mjs
+**/*.test.mjs
 .env
+test-session.mjs
+data
+docs
+deploy

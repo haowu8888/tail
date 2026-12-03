@@ -1,7 +1,9 @@
 (function (root) {
   'use strict';
-  let getModelConfig = () => undefined;
-  let getSourceConfig = () => undefined;
+  // 后台是否配置了高德 Key，由 /api/config 告知
+  let amapReady = false;
+  // 这些接口按次扣积分，结束后通知页面刷新余额
+  const PAID = new Set(['/api/plan', '/api/plan/stream', '/api/ideas', '/api/spot', '/api/spot-tips']);
 
   function apiError(data, status) {
     const error = new Error(data?.error?.message || `请求失败：${status}`);
@@ -11,12 +13,22 @@
   }
 
   // 浏览器 fetch 只在连不上服务时抛错（如服务未启动），换成能看懂的提示
+  // 401 时让账号模块弹出登录框
   async function send(url, options) {
+    let response;
     try {
-      return await fetch(url, options);
+      response = await fetch(url, options);
     } catch (error) {
-      throw Object.assign(new Error('连接不到寻境服务，请确认服务已启动（start.cmd）后刷新页面'), { code: 'SERVER_UNREACHABLE', cause: error });
+      throw Object.assign(new Error('连接不到寻境服务，请检查网络后刷新页面（本机运行时确认 start.cmd 已启动）'), { code: 'SERVER_UNREACHABLE', cause: error });
+    } finally {
+      if (PAID.has(url)) notify('xunjing:points');
     }
+    if (response.status === 401) notify('xunjing:auth-required');
+    return response;
+  }
+
+  function notify(type) {
+    if (typeof root.dispatchEvent === 'function' && typeof CustomEvent === 'function') root.dispatchEvent(new CustomEvent(type));
   }
 
   async function requestJSON(url, options) {
@@ -26,15 +38,19 @@
     return data;
   }
 
-  function postOptions(payload, modelConfig = getModelConfig()) {
-    return { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...payload, modelConfig, sourceConfig: getSourceConfig() }) };
+  function postOptions(payload, method = 'POST') {
+    return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) };
   }
 
   async function streamPlan(input, handlers = {}) {
     const response = await send('/api/plan/stream', postOptions(input));
     if (!response.ok) throw apiError(await response.json(), response.status);
     if (!response.body) throw new Error('服务没有返回行程响应流');
-    await readEvents(response.body, handlers);
+    try {
+      await readEvents(response.body, handlers);
+    } finally {
+      notify('xunjing:points');
+    }
   }
 
   async function readEvents(body, handlers) {
@@ -86,19 +102,23 @@
   }
 
   root.ApiClient = {
-    configure: (getter, sourceGetter = getSourceConfig) => { getModelConfig = getter; getSourceConfig = sourceGetter; },
-    config: () => requestJSON('/api/config'),
-    test: () => requestJSON('/api/test', postOptions({})),
-    models: connection => requestJSON('/api/models', postOptions({}, connection)),
+    config: async () => {
+      const config = await requestJSON('/api/config');
+      amapReady = Boolean(config.amap);
+      return config;
+    },
+    get: url => requestJSON(url),
+    post: (url, payload = {}) => requestJSON(url, postOptions(payload)),
+    put: (url, payload = {}) => requestJSON(url, postOptions(payload, 'PUT')),
     plan: input => requestJSON('/api/plan', postOptions(input)),
     tips: input => requestJSON('/api/spot-tips', postOptions(input)),
     spot: input => requestJSON('/api/spot', postOptions(input)),
     legs: input => requestJSON('/api/legs', postOptions(input)),
     weather: input => requestJSON('/api/weather', postOptions(input)),
     ideas: input => requestJSON('/api/ideas', postOptions(input)),
-    share: trip => requestJSON('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trip }) }),
+    share: trip => requestJSON('/api/share', postOptions({ trip })),
     loadShare: id => requestJSON(`/api/share/${encodeURIComponent(id)}`),
-    hasAmapKey: () => Boolean(getSourceConfig()?.amapKey),
+    hasAmapKey: () => amapReady,
     streamPlan
   };
 })(window);

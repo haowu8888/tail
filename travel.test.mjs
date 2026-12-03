@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { signIn } from './test-session.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -68,9 +69,9 @@ function fakeProvider(prompts) {
 test('plan streams a draft first, then fills weather-aware prompt, real legs, stays and amap coordinates', async () => {
   const prompts = [];
   const amapCalls = [];
-  const app = createApp({ config: { amapIntervalMs: 0 }, providerFactory: () => fakeProvider(prompts), fetchImpl: fakeAmap(amapCalls) });
+  const app = (await signIn(createApp({ config: { amapIntervalMs: 0 }, providerFactory: () => fakeProvider(prompts), fetchImpl: fakeAmap(amapCalls) }), { model: MODEL, amapKey: SOURCE.amapKey }));
   const response = await app.fetch(post('/api/plan/stream', {
-    dest: '杭州', days: 2, startDate: TODAY, modelConfig: MODEL, sourceConfig: SOURCE,
+    dest: '杭州', days: 2, startDate: TODAY,
     preferences: { transport: '公共交通优先' }
   }));
   const events = (await response.text()).split('\n\n').filter(Boolean).map(chunk => ({
@@ -110,9 +111,9 @@ test('plan streams a draft first, then fills weather-aware prompt, real legs, st
 });
 
 test('taxi preference plans driving legs with taxi fares; no amap key means no legs', async () => {
-  const app = createApp({ config: { amapIntervalMs: 0 }, providerFactory: () => fakeProvider([]), fetchImpl: fakeAmap() });
+  const app = (await signIn(createApp({ config: { amapIntervalMs: 0 }, providerFactory: () => fakeProvider([]), fetchImpl: fakeAmap() }), { amapKey: SOURCE.amapKey }));
   const legsResponse = await app.fetch(post('/api/legs', {
-    sourceConfig: SOURCE, transport: '打车优先', city: '杭州',
+    transport: '打车优先', city: '杭州',
     pairs: [{ from: SPOTS[3], to: SPOTS[4] }, { from: { name: '坏', lat: 'x', lng: 1 }, to: SPOTS[4] }]
   }));
   const { legs } = await legsResponse.json();
@@ -121,32 +122,32 @@ test('taxi preference plans driving legs with taxi fares; no amap key means no l
   assert.equal(legs['灵隐寺→龙井村'].cost, 23);
   assert.equal(legs['灵隐寺→龙井村'].km, 6.1);
 
-  const missingKey = await app.fetch(post('/api/legs', { pairs: [] }));
+  const missingKey = await (await signIn(createApp({}))).fetch(post('/api/legs', { pairs: [] }));
   assert.equal(missingKey.status, 400);
   assert.match((await missingKey.json()).error.message, /高德 Key/);
 });
 
 test('weather endpoint geocodes the destination once and returns the forecast', async () => {
   const calls = [];
-  const app = createApp({ config: { amapIntervalMs: 0 }, fetchImpl: fakeAmap(calls) });
-  const first = await (await app.fetch(post('/api/weather', { dest: '杭州', sourceConfig: SOURCE }))).json();
+  const app = (await signIn(createApp({ config: { amapIntervalMs: 0 }, fetchImpl: fakeAmap(calls) }), { amapKey: SOURCE.amapKey }));
+  const first = await (await app.fetch(post('/api/weather', { dest: '杭州' }))).json();
   assert.equal(first.adcode, '330100');
   assert.equal(first.casts[0].day, '小雨');
-  await app.fetch(post('/api/weather', { dest: '杭州', sourceConfig: SOURCE }));
+  await app.fetch(post('/api/weather', { dest: '杭州' }));
   assert.deepEqual(calls, ['/v3/geocode/geo', '/v3/weather/weatherInfo']);
 });
 
 test('single spot lookup makes one model call and prefers the amap location near the replaced stop', async () => {
   const prompts = [];
-  const app = createApp({
+  const app = (await signIn(createApp({
     config: { amapIntervalMs: 0 },
     providerFactory: () => ({ completeJSON: async prompt => {
       prompts.push(prompt);
       return { name: '别的名字', lat: 31, lng: 121, tag: '寺庙', desc: '古刹', cost: '75元', costNote: '门票', tips: { summary: '值得早去' } };
     } }),
     fetchImpl: fakeAmap()
-  });
-  const response = await app.fetch(post('/api/spot', { dest: '杭州', name: '灵隐寺', near: { lat: 30.25, lng: 120.12 }, modelConfig: MODEL, sourceConfig: SOURCE }));
+  }), { model: MODEL, amapKey: SOURCE.amapKey }));
+  const response = await app.fetch(post('/api/spot', { dest: '杭州', name: '灵隐寺', near: { lat: 30.25, lng: 120.12 } }));
   const { spot } = await response.json();
   assert.equal(response.status, 200);
   assert.equal(prompts.length, 1);
@@ -161,7 +162,7 @@ test('single spot lookup makes one model call and prefers the amap location near
 test('share links store trips server-side under a stable short id', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xunjing-share-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const app = createApp({ config: { dataDir: dir } });
+  const app = (await signIn(createApp({ config: { dataDir: dir } })));
   const trip = { id: '1', dest: '杭州', title: '杭州 2日', spots: [{ name: '断桥' }] };
   const { id } = await (await app.fetch(post('/api/share', { trip }))).json();
   assert.match(id, /^[A-Za-z0-9_-]{10}$/);
