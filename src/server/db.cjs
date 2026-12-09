@@ -65,6 +65,11 @@ function openDatabase(file = ':memory:') {
     const db = new DatabaseSync(file);
     db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     db.exec(SCHEMA);
+    // 接入 Haowu 通行证后，本地用户关联通行证用户；users.points 变成通行证余额的缓存
+    if (!db.prepare('PRAGMA table_info(users)').all().some(column => column.name === 'pass_user_id')) {
+        db.exec('ALTER TABLE users ADD COLUMN pass_user_id INTEGER');
+        db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_pass_user ON users(pass_user_id) WHERE pass_user_id IS NOT NULL');
+    }
     return db;
 }
 

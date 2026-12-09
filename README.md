@@ -230,3 +230,12 @@ npm test        # node:test，目前 106 个用例
 ## 许可
 
 仅供个人学习使用。景点信息、路线和费用由 AI 与高德数据生成，仅供参考，出行前请自行核实。
+
+## 接入 Haowu 通行证
+
+配齐 `PASS_URL`、`PASS_CLIENT_ID`、`PASS_CLIENT_SECRET`（和 `PUBLIC_URL`）后改用 [Haowu 通行证](https://github.com/haowu8888/haowu-pass) 登录和积分：
+
+- 登录：`/auth/login` 跳通行证，`/auth/callback` 换用户后建本站会话；本地注册、登录、改密码关闭。
+- 积分：扣费、退回、兑换码入账、后台调整都调通行证接口（idemKey 幂等），本地 `users.points` 和 `point_ledger` 只做缓存和本站统计。
+- 老账号：启动时自动迁移（`migrate:xunjing:<id>`），用原邮箱和原密码登录通行证，积分一并转过去；没迁成功的在用户登录时再迁。
+- 充值：账号窗口里「去 Haowu 通行证充值」，寻境原来的 XJ 兑换码照常可用。

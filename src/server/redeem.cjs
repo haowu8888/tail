@@ -37,18 +37,22 @@ function createRedeem({ db, accounts, now = () => new Date() }) {
             if (Number(result.changes) !== 1) throw badRequest('只有未使用的兑换码可以作废');
         },
 
-        redeem(user, input) {
+        // 先占住兑换码再入账；接了通行证时入账是远程调用，失败就把码放回去
+        async redeem(user, input) {
             const code = normalizeCode(input?.code);
             const row = db.prepare('SELECT * FROM redeem_codes WHERE code_hash = ?').get(hashCode(code));
             if (!row || row.status === 'void') throw badRequest('兑换码无效');
             if (row.status === 'used') throw badRequest('兑换码已被使用');
-            return transaction(db, () => {
-                const claimed = db.prepare("UPDATE redeem_codes SET status = 'used', used_by = ?, used_at = ? WHERE id = ? AND status = 'active'")
-                    .run(user.id, now().toISOString(), row.id);
-                if (Number(claimed.changes) !== 1) throw badRequest('兑换码已被使用');
-                const balance = accounts.credit(user.id, row.points, 'redeem', `兑换码 …${row.tail}`);
+            const claimed = db.prepare("UPDATE redeem_codes SET status = 'used', used_by = ?, used_at = ? WHERE id = ? AND status = 'active'")
+                .run(user.id, now().toISOString(), row.id);
+            if (Number(claimed.changes) !== 1) throw badRequest('兑换码已被使用');
+            try {
+                const balance = await accounts.credit(user.id, row.points, 'redeem', `兑换码 …${row.tail}`, `xjredeem:${row.id}`);
                 return { points: row.points, balance };
-            });
+            } catch (error) {
+                db.prepare("UPDATE redeem_codes SET status = 'active', used_by = NULL, used_at = NULL WHERE id = ? AND used_by = ?").run(row.id, user.id);
+                throw error;
+            }
         }
     };
 }

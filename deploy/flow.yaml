@@ -2,6 +2,7 @@
 # 运行数据在 target 目录下的 data/（app.sqlite 用户/积分/后台配置 + shares 分享），重建容器不丢；backups/ 是每次发布前的备份
 # 公开仓库匿名拉取，不需要凭据；模型和高德 Key 在网站后台配置，不放流水线
 # 换服务器或端口只改 deploy.hosts / deploy.target / env 里的 XUNJING_PORT、XUNJING_PUBLIC_URL
+# 登录和积分走 Haowu 通行证：应用 ID 写在下面，应用密钥放部署环境「腾讯云」的机密 XUNJING_PASS_SECRET
 name: xunjing
 concurrency:
   group: xunjing-prod
@@ -21,6 +22,8 @@ stages:
           NODE_IMAGE: node:24-alpine
           XUNJING_PORT: "14174"
           XUNJING_PUBLIC_URL: https://trip.haowu.fun
+          PASS_URL: https://pass.haowu.fun
+          PASS_CLIENT_ID: xunjing
         steps:
           - name: 检查端口
             run: |
@@ -91,13 +94,19 @@ stages:
                     PORT: "4174"
                     DATA_DIR: /app/data
                     TRUST_PROXY: "1"
+                    PUBLIC_URL: ${XUNJING_PUBLIC_URL}
+                    PASS_URL: ${PASS_URL}
+                    PASS_CLIENT_ID: ${PASS_CLIENT_ID}
+                    PASS_CLIENT_SECRET: ${PASS_CLIENT_SECRET}
                   ports:
                     - "127.0.0.1:${XUNJING_PORT}:4174"
                   volumes:
                     - ./data:/app/data
               YAML
               umask 077
-              printf 'IMAGE=%s\nXUNJING_PORT=%s\n' "$IMAGE" "$XUNJING_PORT" > .env
+              [ -n "${XUNJING_PASS_SECRET:-}" ] || { echo "请在部署环境「腾讯云」里设置机密 XUNJING_PASS_SECRET（通行证后台 → 应用 → xunjing 的密钥）"; exit 1; }
+              printf 'IMAGE=%s\nXUNJING_PORT=%s\nXUNJING_PUBLIC_URL=%s\nPASS_URL=%s\nPASS_CLIENT_ID=%s\nPASS_CLIENT_SECRET=%s\n' \
+                "$IMAGE" "$XUNJING_PORT" "$XUNJING_PUBLIC_URL" "$PASS_URL" "$PASS_CLIENT_ID" "$XUNJING_PASS_SECRET" > .env
               echo "发布 $IMAGE → $XUNJING_PUBLIC_URL（127.0.0.1:$XUNJING_PORT）"
               docker compose -p xunjing up -d --remove-orphans
           - name: 健康检查

@@ -2,7 +2,7 @@
   'use strict';
 
   const $ = selector => document.querySelector(selector);
-  const TYPE_LABELS = { grant: '赠送', consume: '消耗', refund: '退回', adjust: '调整', redeem: '兑换' };
+  const TYPE_LABELS = { grant: '赠送', welcome: '赠送', recharge: '充值', consume: '消耗', refund: '退回', adjust: '调整', redeem: '兑换' };
   const PRICE_LABELS = { plan: '生成行程', ideas: '推荐去哪玩', spot: '替换景点', tips: '游玩参考' };
   const state = { user: null, config: null, needsAdmin: false, mode: 'login' };
   let api;
@@ -15,14 +15,27 @@
       else openAuth('login', '登录后才能使用 AI 规划，第一次用请先注册。');
     });
     root.addEventListener('xunjing:points', () => { if (state.user) refresh(); });
-    root.addEventListener('xunjing:insufficient', () => openAccount('积分不够了：输入兑换码充值，或先去店铺购买兑换码。'));
+    root.addEventListener('xunjing:insufficient', () => openAccount(passMode()
+      ? '积分不够了：去 Haowu 通行证充值，或输入兑换码。'
+      : '积分不够了：输入兑换码充值，或先去店铺购买兑换码。'));
     try {
       state.config = await api.config();
     } catch (error) {
       console.warn('读取站点配置失败', error);
     }
     await refresh();
+    // 通行证登录失败会带着 loginError 跳回来
+    const params = new URLSearchParams(root.location.search);
+    if (params.has('loginError')) {
+      const message = params.get('loginError');
+      params.delete('loginError');
+      root.history.replaceState(null, '', root.location.pathname + (params.size ? `?${params}` : '') + root.location.hash);
+      openAuth('login', `登录没有成功：${message}`);
+    }
   }
+
+  const passMode = () => Boolean(state.config?.pass);
+  const passLoginUrl = () => `/auth/login?return=${encodeURIComponent(root.location.pathname + root.location.search + root.location.hash)}`;
 
   async function refresh() {
     try {
@@ -41,7 +54,8 @@
       const target = event.target.closest('[data-account]');
       if (!target) return;
       const actions = {
-        login: () => openAuth('login'),
+        // 接了通行证：点登录直接去通行证
+        login: () => (passMode() ? root.location.assign(passLoginUrl()) : openAuth('login')),
         register: () => openAuth('register'),
         open: openAccount,
         logout,
@@ -76,7 +90,7 @@
     const days = Number($('#daysInput')?.value) || 1;
     const parts = Object.entries(PRICE_LABELS).filter(([key]) => pricing[key] > 0)
       .map(([key, label]) => key === 'plan' ? `生成 ${days} 天行程 ${pricing.plan * days} 积分` : `${label} ${pricing[key]} 积分`);
-    const welcome = !state.user && state.config.welcome > 0 ? `注册送 ${state.config.welcome} 积分` : '';
+    const welcome = !state.user && !passMode() && state.config.welcome > 0 ? `注册送 ${state.config.welcome} 积分` : '';
     note.textContent = [parts.join(' · '), welcome].filter(Boolean).join('，');
     note.classList.toggle('hidden', !note.textContent);
   }
@@ -88,13 +102,22 @@
   }
 
   function openAuth(mode, hint = '') {
+    const pass = passMode();
+    document.querySelectorAll('#authDialog .local-auth').forEach(node => node.classList.toggle('hidden', pass));
+    $('#passLogin').classList.toggle('hidden', !pass);
+    $('#passNote').classList.toggle('hidden', !pass);
+    if (pass) $('#passLogin').href = passLoginUrl();
     setMode(mode);
+    if (pass) {
+      $('#authTitle').textContent = '登录寻境';
+      $('#authNote').classList.add('hidden');
+    }
     $('#authHint').textContent = hint;
     $('#authHint').classList.toggle('hidden', !hint);
     setMessage('#authMessage', '');
     const dialog = $('#authDialog');
     if (!dialog.open) dialog.showModal();
-    $('#authEmail').focus();
+    (pass ? $('#passLogin') : $('#authEmail')).focus();
   }
 
   function setMode(mode) {
@@ -151,9 +174,15 @@
     $('#accountRole').textContent = user.role === 'admin' ? '管理员' : '用户';
     $('#accountPoints').textContent = user.points;
     $('#accountAdmin').classList.toggle('hidden', user.role !== 'admin');
+    const pass = state.config?.pass;
     const buy = $('#buyLink');
     buy.href = state.config?.buyUrl || '#';
-    buy.classList.toggle('hidden', !state.config?.buyUrl);
+    buy.classList.toggle('hidden', Boolean(pass) || !state.config?.buyUrl);
+    $('#passShopLink').href = pass ? `${pass.centerUrl}#shop` : '#';
+    $('#passShopLink').classList.toggle('hidden', !pass);
+    $('#passCenterLink').href = pass ? pass.centerUrl : '#';
+    $('#passCenterLink').classList.toggle('hidden', !pass);
+    $('#passwordBox').classList.toggle('hidden', Boolean(pass));
     const pricing = state.config?.pricing || {};
     $('#accountPricing').textContent = Object.entries(PRICE_LABELS)
       .map(([key, label]) => `${label} ${pricing[key] ? `${pricing[key]} 积分${key === 'plan' ? '/天' : ''}` : '免费'}`).join(' · ');

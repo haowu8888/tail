@@ -16,6 +16,11 @@ function loadConfig(env = process.env) {
         databasePath: merged.DATABASE_PATH,
         // 反向代理后面部署时设为 1，按 X-Real-IP / X-Forwarded-For 识别客户端 IP
         trustProxy: ['1', 'true'].includes(String(merged.TRUST_PROXY || '').toLowerCase()),
+        // Haowu 通行证：三项都配了就改用通行证登录和余额；PUBLIC_URL 拼单点登录回调地址
+        publicUrl: String(merged.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
+        passUrl: String(merged.PASS_URL || '').trim(),
+        passClientId: String(merged.PASS_CLIENT_ID || '').trim(),
+        passClientSecret: String(merged.PASS_CLIENT_SECRET || '').trim(),
         timeoutMs: Number(merged.AI_TIMEOUT_MS || DEFAULT_AI_TIMEOUT_MS),
         cacheTtlMs: Number(merged.CACHE_TTL_MS || 600_000),
         rateLimitMax: Number(merged.RATE_LIMIT_MAX || 30),

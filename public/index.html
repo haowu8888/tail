@@ -209,12 +209,14 @@
         <button class="icon-btn" type="button" data-account="close" aria-label="关闭">×</button>
       </div>
       <p class="account-hint hidden" id="authHint"></p>
-      <label class="field"><span>邮箱</span><input id="authEmail" type="email" autocomplete="email" required maxlength="254"></label>
-      <label class="field"><span>密码（至少 8 位）</span><input id="authPassword" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
+      <label class="field local-auth"><span>邮箱</span><input id="authEmail" type="email" autocomplete="email" required maxlength="254"></label>
+      <label class="field local-auth"><span>密码（至少 8 位）</span><input id="authPassword" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
       <p class="account-note hidden" id="authNote"></p>
       <p class="account-message" id="authMessage" role="status"></p>
-      <button class="primary-btn account-submit" id="authSubmit" type="submit">登录</button>
-      <button class="link-btn" id="authSwitch" type="button" data-account="switch-auth">没有账号？注册一个</button>
+      <button class="primary-btn account-submit local-auth" id="authSubmit" type="submit">登录</button>
+      <button class="link-btn local-auth" id="authSwitch" type="button" data-account="switch-auth">没有账号？注册一个</button>
+      <a class="primary-btn account-submit pass-login hidden" id="passLogin" href="/auth/login">用 Haowu 通行证登录</a>
+      <p class="account-note pass-note hidden" id="passNote">一个账号通用于 Haowu 旗下所有产品。寻境的老账号用原邮箱和原密码登录即可，积分已自动转过去。</p>
     </form>
   </dialog>
 
@@ -232,9 +234,10 @@
       </form>
       <p class="account-message" id="redeemMessage" role="status"></p>
       <a class="ghost-btn shop-btn hidden" id="buyLink" href="#" target="_blank" rel="noopener noreferrer">没有兑换码？去店铺购买 →</a>
+      <a class="ghost-btn shop-btn hidden" id="passShopLink" href="#" target="_blank" rel="noopener">去 Haowu 通行证充值积分 →</a>
       <h3 class="account-sub">积分记录</h3>
       <ul class="ledger-list" id="ledgerList"></ul>
-      <details class="password-box">
+      <details class="password-box" id="passwordBox">
         <summary>修改密码</summary>
         <form id="passwordForm">
           <label class="field"><span>原密码</span><input id="oldPassword" type="password" autocomplete="current-password" required></label>
@@ -245,6 +248,7 @@
       </details>
       <menu>
         <a class="ghost-btn hidden" id="accountAdmin" href="/admin">后台管理</a>
+        <a class="ghost-btn hidden" id="passCenterLink" href="#" target="_blank" rel="noopener">通行证账号</a>
         <button class="ghost-btn" type="button" data-account="logout">退出登录</button>
       </menu>
     </div>

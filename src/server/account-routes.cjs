@@ -19,7 +19,7 @@ function createAccountRoutes({ accounts, redeem, config }) {
     return async function handle({ request, context, pathname, user, readJSON }) {
         const method = request.method;
         if (pathname === '/api/auth/me' && method === 'GET') {
-            return json({ user, needsAdmin: !user && !accounts.hasAdmin() });
+            return json({ user: await accounts.withFreshBalance(user), needsAdmin: !accounts.passEnabled && !user && !accounts.hasAdmin() });
         }
         if (pathname === '/api/auth/register' && method === 'POST') {
             limitAuth(`register:${clientIp(request, context, config)}`);
@@ -38,10 +38,10 @@ function createAccountRoutes({ accounts, redeem, config }) {
         }
         if (!pathname.startsWith('/api/me/')) return null;
         if (!user) throw unauthorized();
-        if (pathname === '/api/me/ledger' && method === 'GET') return json({ items: accounts.ledger(user.id) });
+        if (pathname === '/api/me/ledger' && method === 'GET') return json({ items: await accounts.ledger(user.id) });
         if (pathname === '/api/me/redeem' && method === 'POST') {
             limitRedeem(`redeem:${user.id}`);
-            return json(redeem.redeem(user, await readJSON(request)));
+            return json(await redeem.redeem(user, await readJSON(request)));
         }
         if (pathname === '/api/me/password' && method === 'POST') {
             const raw = await readJSON(request);

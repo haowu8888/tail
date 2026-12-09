@@ -25,6 +25,8 @@ const { createRedeem } = require('./redeem.cjs');
 const { createSettingsStore } = require('./settings-store.cjs');
 const { createAccountRoutes, unauthorized } = require('./account-routes.cjs');
 const { createAdminRoutes } = require('./admin-routes.cjs');
+const { createPassClient } = require('./pass-client.cjs');
+const { createPassRoutes } = require('./pass-routes.cjs');
 const { readSessionToken, assertSameOrigin, clientIp } = require('./session.cjs');
 const PlannerCore = require('../../planner-core.js');
 
@@ -74,16 +76,21 @@ function createApp(options = {}) {
     // 不传数据库路径时用内存库（测试）；服务端由 server.cjs 传 data/app.sqlite
     const db = options.db || openDatabase(options.databasePath);
     const settings = createSettingsStore({ db });
-    const accounts = createAccounts({ db, settings });
+    // 三项都配了就改用 Haowu 通行证登录和余额
+    const pass = config.passUrl && config.passClientId && config.passClientSecret
+        ? createPassClient({ url: config.passUrl, clientId: config.passClientId, clientSecret: config.passClientSecret, fetchImpl: options.passFetchImpl || globalThis.fetch })
+        : null;
+    const accounts = createAccounts({ db, settings, pass });
     const redeem = createRedeem({ db, accounts });
     const accountRoutes = createAccountRoutes({ accounts, redeem, config });
     const adminRoutes = createAdminRoutes({ db, accounts, redeem, settings, provider, listModels });
-    const services = { provider, buildTrip, buildTips, lookupSpot, suggestIdeas, legPlanner, weather, shares, settings, accounts, accountRoutes, adminRoutes };
+    const passRoutes = createPassRoutes({ accounts, pass, config });
+    const services = { provider, buildTrip, buildTips, lookupSpot, suggestIdeas, legPlanner, weather, shares, settings, accounts, accountRoutes, adminRoutes, passRoutes, pass };
     const fetch = (request, context = {}) => routeRequest({ request, context, config, services, publicDir, enforceRateLimit });
     function listen(port, callback) {
         return createHttpServer(fetch).listen(port, callback);
     }
-    return { fetch, listen, db };
+    return { fetch, listen, db, accounts };
 }
 
 async function routeRequest({ request, context, config, services, publicDir, enforceRateLimit }) {
@@ -91,10 +98,11 @@ async function routeRequest({ request, context, config, services, publicDir, enf
     try {
         const { pathname } = new URL(request.url);
         if (pathname === '/health') return json({ ok: true });
+        if (pathname.startsWith('/auth/')) return await services.passRoutes({ request, pathname });
         if (request.method === 'GET' && !pathname.startsWith('/api/')) return await serveStatic(pathname, publicDir);
         assertSameOrigin(request);
         const user = accounts.resolve(readSessionToken(request));
-        if (pathname === '/api/config') return json(clientConfig(config, settings));
+        if (pathname === '/api/config') return json(clientConfig(config, settings, services.pass));
         const routed = await services.accountRoutes({ request, context, pathname, user, readJSON })
             || await services.adminRoutes({ request, pathname, user, readJSON });
         if (routed) return routed;
@@ -146,7 +154,7 @@ async function routeRequest({ request, context, config, services, publicDir, enf
         if (isPlan && request.method === 'POST') {
             enforceRateLimit(request, context, user);
             const input = { ...validatePlanInput(await readJSON(request)), ...server };
-            const charge = accounts.charge(user, 'plan', `${input.dest} ${input.days} 天`, input.days);
+            const charge = await accounts.charge(user, 'plan', `${input.dest} ${input.days} 天`, input.days);
             const charged = (value, options) => refundOnFailure({ accounts, charge, signal: options.signal, run: () => buildTrip(value, options) });
             if (pathname.endsWith('/stream')) return createPlanStream({ input, buildTrip: charged, signal: request.signal });
             const trip = await charged(input, { signal: request.signal });
@@ -159,7 +167,7 @@ async function routeRequest({ request, context, config, services, publicDir, enf
     }
 }
 
-function clientConfig(config, settings) {
+function clientConfig(config, settings, pass) {
     const { welcome, ...pricing } = settings.pricing();
     const site = settings.site();
     return {
@@ -172,13 +180,15 @@ function clientConfig(config, settings) {
         pricing,
         welcome,
         allowRegister: site.allowRegister,
-        buyUrl: site.buyUrl
+        buyUrl: site.buyUrl,
+        // 接了通行证：登录跳通行证，充值去通行证账号中心
+        pass: pass ? { centerUrl: `${pass.url}/` } : null
     };
 }
 
 // 先扣积分再调用；失败（不是用户自己取消）就退回
 async function runPaid({ accounts, user, action, detail, signal, run }) {
-    const charge = accounts.charge(user, action, detail);
+    const charge = await accounts.charge(user, action, detail);
     return refundOnFailure({ accounts, charge, signal, run });
 }
 
@@ -186,7 +196,10 @@ async function refundOnFailure({ accounts, charge, signal, run }) {
     try {
         return await run();
     } catch (error) {
-        if (!signal?.aborted) accounts.refund(charge);
+        if (!signal?.aborted) {
+            // 退回失败不能盖住原来的错误，记日志后由管理员补
+            await accounts.refund(charge).catch(refundError => console.error('退回积分失败', charge, refundError.message));
+        }
         throw error;
     }
 }

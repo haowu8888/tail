@@ -64,3 +64,4 @@
   .account-area .primary-btn, .points-chip { min-height: 40px; line-height: 40px; padding: 0 12px; }
 }
 @media print { .account-area, .cost-note { display: none; } }
+.pass-login { display: flex; align-items: center; justify-content: center; text-decoration: none; }

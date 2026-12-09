@@ -11,7 +11,7 @@ function createAdminRoutes({ db, accounts, redeem, settings, provider, listModel
         ['GET', /^\/api\/admin\/summary$/, () => summary(db, settings)],
         ['GET', /^\/api\/admin\/users$/, ({ url }) => listUsers(db, url.searchParams)],
         ['POST', /^\/api\/admin\/users\/(\d+)\/points$/, async ({ id, body }) => {
-            const balance = accounts.adjust(id, Number(body?.delta), String(body?.note || '').trim().slice(0, 60));
+            const balance = await accounts.adjust(id, Number(body?.delta), String(body?.note || '').trim().slice(0, 60));
             return { balance };
         }],
         ['POST', /^\/api\/admin\/users\/(\d+)\/disable$/, ({ id, body, user }) => {
