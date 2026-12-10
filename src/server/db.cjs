@@ -57,6 +57,14 @@ const SCHEMA = `
         used_at TEXT,
         created_at TEXT NOT NULL DEFAULT ${NOW}
     );
+
+    CREATE TABLE IF NOT EXISTS analytics_daily (
+        day TEXT NOT NULL,
+        event TEXT NOT NULL,
+        path TEXT NOT NULL DEFAULT '/',
+        count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, event, path)
+    );
 `;
 
 // file 为空时用内存库（测试），服务端由 server.cjs 传入 data/app.sqlite

@@ -36,7 +36,10 @@ function loadConfig(env = process.env) {
         dianpingSearchMethod: String(merged.DIANPING_SEARCH_METHOD || 'GET').trim().toUpperCase(),
         dianpingQueryParam: String(merged.DIANPING_QUERY_PARAM || 'q').trim(),
         dianpingTokenParam: String(merged.DIANPING_TOKEN_PARAM || '').trim(),
-        sourceTimeoutMs: Number(merged.SOURCE_TIMEOUT_MS || 8_000)
+        sourceTimeoutMs: Number(merged.SOURCE_TIMEOUT_MS || 8_000),
+        analyticsScriptUrl: String(merged.ANALYTICS_SCRIPT_URL || '').trim(),
+        analyticsWebsiteId: String(merged.ANALYTICS_WEBSITE_ID || '').trim(),
+        baiduTongjiId: String(merged.BAIDU_TONGJI_ID || '').trim()
     };
 }
 

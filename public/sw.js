@@ -13,8 +13,18 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
-  // 后台页不走缓存，也不能把它当成首页外壳缓存下来
-  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin') || url.pathname.startsWith('/auth/')) return;
+  // 后台页、接口和动态 SEO 端点不走离线壳缓存，避免覆盖首页 '/'
+  if (
+    event.request.method !== 'GET'
+    || url.pathname.startsWith('/api/')
+    || url.pathname.startsWith('/admin')
+    || url.pathname.startsWith('/auth/')
+    || url.pathname.startsWith('/trip/')
+    || url.pathname.startsWith('/guides')
+    || url.pathname === '/robots.txt'
+    || url.pathname === '/sitemap.xml'
+    || url.pathname === '/analytics.js'
+  ) return;
   const cacheKey = event.request.mode === 'navigate' ? '/' : event.request;
   event.respondWith(fetch(event.request).then(async response => {
     if (response.ok && (url.origin === self.location.origin || ASSETS.includes(url.href))) {

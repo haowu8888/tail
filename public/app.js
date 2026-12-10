@@ -19,8 +19,20 @@
     IdeaView.init({ api: ApiClient, onPick: planIdea });
     MapView.init('map', { onFocus: setActiveCard });
     registerServiceWorker();
+    prefillFromQuery();
     tools.loadSharedTrip();
     tools.renderHistory();
+  }
+
+  function prefillFromQuery() {
+    const params = new URLSearchParams(location.search);
+    const dest = (params.get('dest') || '').trim();
+    const days = Number(params.get('days'));
+    if (dest && $('#destInput')) $('#destInput').value = dest;
+    if (Number.isInteger(days) && days >= 1 && days <= 7 && $('#daysInput')) {
+      $('#daysInput').value = String(days);
+      $('#daysInput').dispatchEvent(new Event('change'));
+    }
   }
 
   function bindEvents() {
@@ -381,7 +393,16 @@
       'export-json': () => tools.exportTrip('json'),
       'export-ics': () => tools.exportTrip('ics'),
       print: () => window.print(),
-      share: () => state.trip && ShareImage.open(state.trip, { copyLink: tools.shareTrip, dayColor: MapView.dayColor, weather: dayName => dayForecast(state.trip, dayName) }),
+      share: () => {
+        if (!state.trip) return;
+        window.XunjingTrack?.('open_share', state.trip.dest || '/');
+        ShareImage.open(state.trip, {
+          copyLink: tools.shareTrip,
+          dayColor: MapView.dayColor,
+          site: location.host,
+          weather: dayName => dayForecast(state.trip, dayName)
+        });
+      },
       focus: () => focusSpot(index),
       edit: () => openEdit('edit', index),
       add: () => openEdit('add', index),

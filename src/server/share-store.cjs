@@ -36,7 +36,45 @@ function createShareStore({ dir }) {
         }
     }
 
-    return { save, load };
+    async function list(limit = 500) {
+        let entries;
+        try {
+            entries = await fs.readdir(dir, { withFileTypes: true });
+        } catch (error) {
+            if (error.code === 'ENOENT') return [];
+            throw error;
+        }
+        const items = [];
+        for (const entry of entries) {
+            if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+            const id = entry.name.slice(0, -5);
+            if (!ID_PATTERN.test(id)) continue;
+            const filePath = path.join(dir, entry.name);
+            try {
+                const [stat, raw] = await Promise.all([
+                    fs.stat(filePath),
+                    fs.readFile(filePath, 'utf8')
+                ]);
+                const trip = JSON.parse(raw);
+                if (!trip || typeof trip.dest !== 'string' || !Array.isArray(trip.spots)) continue;
+                items.push({
+                    id,
+                    dest: String(trip.dest).trim(),
+                    title: String(trip.title || `${trip.dest} 行程`).trim(),
+                    days: Number(trip.days || 1),
+                    spotCount: trip.spots.length,
+                    theme: String(trip.preferences?.theme || '').trim(),
+                    updatedAt: new Date(stat.mtimeMs).toISOString()
+                });
+            } catch {
+                // Skip unreadable or malformed share files
+            }
+        }
+        items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        return items.slice(0, Math.max(0, limit));
+    }
+
+    return { save, load, list };
 }
 
 function notFound() {

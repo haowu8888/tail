@@ -9,6 +9,7 @@ const PAGE_SIZE = 50;
 function createAdminRoutes({ db, accounts, settings, provider, listModels }) {
     const routes = [
         ['GET', /^\/api\/admin\/summary$/, () => summary(db, settings)],
+        ['GET', /^\/api\/admin\/analytics$/, () => analyticsSummary(db)],
         ['GET', /^\/api\/admin\/users$/, ({ url }) => listUsers(db, url.searchParams)],
         ['POST', /^\/api\/admin\/users\/(\d+)\/points$/, async ({ id, body }) => {
             const balance = await accounts.adjust(id, Number(body?.delta), String(body?.note || '').trim().slice(0, 60));
@@ -97,6 +98,16 @@ function listLedger(db, params) {
 
 function badRequest(message) {
     return httpError({ status: 400, code: 'BAD_REQUEST', message });
+}
+
+function analyticsSummary(db) {
+    const rows = db.prepare(`
+        SELECT day, event, path, count
+        FROM analytics_daily
+        ORDER BY day DESC, count DESC
+        LIMIT 200
+    `).all().map(row => ({ ...row }));
+    return { items: rows };
 }
 
 module.exports = { createAdminRoutes };

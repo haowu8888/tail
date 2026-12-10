@@ -3,7 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>寻境 - 智能旅行手账</title>
+  <title>寻境 - 智能旅行手账 | AI 旅游路线规划与高德真实地图导航</title>
+  <meta name="description" content="输入城市与天数，用 AI 一键生成含上午/下午/晚上行程、高德真实道路时间费用、天气预报与住宿建议的多日旅游攻略，并支持生成分享长图与短链接。">
+  <meta name="keywords" content="AI 旅游攻略,智能旅行手账,行程规划,高德路线规划,自由行攻略生成,寻境">
+  <meta property="og:title" content="寻境 - 智能旅行手账">
+  <meta property="og:description" content="输入城市，生成含高德真实路线、天气与人均费用的完整多日旅行攻略。">
+  <meta property="og:type" content="website">
   <meta name="theme-color" content="#096245">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -11,6 +16,7 @@
   <link rel="stylesheet" href="/source-view.css">
   <link rel="stylesheet" href="/responsive.css">
   <link rel="stylesheet" href="/account.css">
+  <script src="/analytics.js" defer></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
   <script src="/planner-core.js" defer></script>
   <script src="/api-client.js" defer></script>
@@ -34,6 +40,7 @@
       <span><strong>寻境</strong><small>智能旅行手账</small></span>
     </button>
     <nav class="top-actions" aria-label="页面操作">
+      <a class="ghost-btn" href="/guides">城市攻略</a>
       <button class="ghost-btn" type="button" data-action="history">档案</button>
       <div class="account-area" id="accountArea"></div>
       <button class="icon-btn" type="button" data-action="theme" aria-label="切换深色模式">◐</button>

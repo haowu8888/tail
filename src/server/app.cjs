@@ -26,6 +26,7 @@ const { createAccountRoutes, unauthorized } = require('./account-routes.cjs');
 const { createAdminRoutes } = require('./admin-routes.cjs');
 const { createPassClient } = require('./pass-client.cjs');
 const { createPassRoutes } = require('./pass-routes.cjs');
+const { createSeoRoutes } = require('./seo-routes.cjs');
 const { readSessionToken, assertSameOrigin, clientIp } = require('./session.cjs');
 const PlannerCore = require('../../planner-core.js');
 
@@ -83,7 +84,8 @@ function createApp(options = {}) {
     const accountRoutes = createAccountRoutes({ accounts, config });
     const adminRoutes = createAdminRoutes({ db, accounts, settings, provider, listModels });
     const passRoutes = createPassRoutes({ accounts, pass, config });
-    const services = { provider, buildTrip, buildTips, lookupSpot, suggestIdeas, legPlanner, weather, shares, settings, accounts, accountRoutes, adminRoutes, passRoutes, pass };
+    const seoRoutes = createSeoRoutes({ config, shares });
+    const services = { db, provider, buildTrip, buildTips, lookupSpot, suggestIdeas, legPlanner, weather, shares, settings, accounts, accountRoutes, adminRoutes, passRoutes, seoRoutes, pass };
     const fetch = (request, context = {}) => routeRequest({ request, context, config, services, publicDir, enforceRateLimit });
     function listen(port, callback) {
         return createHttpServer(fetch).listen(port, callback);
@@ -97,8 +99,15 @@ async function routeRequest({ request, context, config, services, publicDir, enf
         const { pathname } = new URL(request.url);
         if (pathname === '/health') return json({ ok: true });
         if (pathname.startsWith('/auth/')) return await services.passRoutes({ request, pathname });
-        if (request.method === 'GET' && !pathname.startsWith('/api/')) return await serveStatic(pathname, publicDir);
+        if (request.method === 'GET' && !pathname.startsWith('/api/')) {
+            const seo = await services.seoRoutes({ request, pathname });
+            if (seo) return seo;
+            return await serveStatic(pathname, publicDir);
+        }
         assertSameOrigin(request);
+        if (pathname === '/api/analytics/event' && request.method === 'POST') {
+            return await recordAnalyticsEvent({ request, context, config, services, enforceRateLimit });
+        }
         const user = accounts.resolve(readSessionToken(request));
         if (pathname === '/api/config') return json(clientConfig(config, settings, services.pass));
         const routed = await services.accountRoutes({ request, context, pathname, user, readJSON })
@@ -352,6 +361,24 @@ function normalizePublicDir(value) {
     if (value.startsWith('file:')) return fileURLToPath(value);
     const decoded = decodeURIComponent(value).replace(/^\/([A-Za-z]:)/, '$1');
     return path.resolve(decoded);
+}
+
+const BOT_UA_PATTERN = /bot|crawl|spider|slurp|preview|headless|curl|wget|python|httpclient/i;
+
+async function recordAnalyticsEvent({ request, context, config, services, enforceRateLimit }) {
+    const ua = request.headers.get('user-agent') || '';
+    if (BOT_UA_PATTERN.test(ua)) return json({ ok: true, counted: false });
+    enforceRateLimit(request, context, null);
+    const raw = await readJSON(request).catch(() => ({}));
+    const event = String(raw?.event || 'pageview').trim().slice(0, 40).replace(/[^a-zA-Z0-9_:-]/g, '') || 'pageview';
+    const reqPath = String(raw?.path || '/').trim().slice(0, 120) || '/';
+    const day = new Date().toISOString().slice(0, 10);
+    if (services.db) {
+        services.db.prepare(
+            'INSERT INTO analytics_daily (day, event, path, count) VALUES (?, ?, ?, 1) ON CONFLICT(day, event, path) DO UPDATE SET count = count + 1'
+        ).run(day, event, reqPath);
+    }
+    return json({ ok: true, counted: true });
 }
 
 module.exports = { createApp };
