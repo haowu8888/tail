@@ -42,7 +42,6 @@
         <button type="button" role="tab" data-tab="overview" aria-selected="true">概览</button>
         <button type="button" role="tab" data-tab="users" aria-selected="false">用户</button>
         <button type="button" role="tab" data-tab="ledger" aria-selected="false">积分流水</button>
-        <button type="button" role="tab" data-tab="redeem" aria-selected="false">兑换码</button>
         <button type="button" role="tab" data-tab="settings" aria-selected="false">配置</button>
       </nav>
 
@@ -77,32 +76,6 @@
           <tbody id="ledgerRows"></tbody>
         </table></div>
         <div class="pager" id="ledgerPager"></div>
-      </section>
-
-      <section class="admin-panel hidden" data-panel="redeem">
-        <div class="panel-head"><h2>兑换码</h2></div>
-        <form class="admin-card settings-card" id="shopForm">
-          <h3>店铺链接 <span class="badge" id="shopState">未设置</span></h3>
-          <p class="muted">用户在这里买兑换码（闲鱼、淘宝、发卡平台等）。设置后，用户的账号窗口和积分不足时都会出现“去店铺购买兑换码”按钮；留空则不显示。</p>
-          <label class="field"><span>店铺或商品链接</span><input id="shopUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://你的店铺或商品链接"></label>
-          <p class="account-message" id="shopMessage" role="status"></p>
-          <div class="form-actions"><button class="primary-btn" type="submit">保存</button></div>
-        </form>
-        <form class="admin-card inline-form" id="redeemGenerate">
-          <label class="field"><span>每张积分</span><input id="codePoints" type="number" min="1" max="100000" value="20" required></label>
-          <label class="field"><span>张数</span><input id="codeCount" type="number" min="1" max="200" value="10" required></label>
-          <label class="field grow"><span>备注（可选，如渠道/批次）</span><input id="codeNote" maxlength="40"></label>
-          <button class="primary-btn" type="submit">生成</button>
-        </form>
-        <div class="admin-card code-output hidden" id="codeOutput">
-          <p><b>新兑换码只显示这一次</b>，请马上复制保存；系统里只存尾号。</p>
-          <textarea id="codeText" rows="6" readonly></textarea>
-          <button class="ghost-btn" type="button" data-admin="copy-codes">复制全部</button>
-        </div>
-        <div class="table-wrap"><table class="admin-table">
-          <thead><tr><th>尾号</th><th class="num">积分</th><th>备注</th><th>状态</th><th>使用者</th><th>生成时间</th><th>操作</th></tr></thead>
-          <tbody id="codeRows"></tbody>
-        </table></div>
       </section>
 
       <section class="admin-panel hidden" data-panel="settings">

@@ -17,7 +17,7 @@ function fakePass() {
   const ledger = [];
   const idem = new Map();
   const codes = new Map();
-  const state = { users, wallet, ledger, codes, failGrant: false, calls: [] };
+  const state = { users, wallet, ledger, codes, calls: [] };
   const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
   const fail = (status, code, message, extra = {}) => reply(status, { error: { code, message, ...extra } });
   const userOut = u => ({ id: u.id, email: u.email, displayName: '', role: 'user', status: 'active', emailVerified: true });
@@ -64,7 +64,7 @@ function fakePass() {
     }
     const ops = {
       '/api/apps/v1/wallet/consume': () => change(body.userId, -body.amount, 'consume', body.idemKey, body.note),
-      '/api/apps/v1/wallet/grant': () => (state.failGrant ? { error: fail(503, 'DOWN', '维护中') } : change(body.userId, body.amount, 'grant', body.idemKey, body.note)),
+      '/api/apps/v1/wallet/grant': () => change(body.userId, body.amount, 'grant', body.idemKey, body.note),
       '/api/apps/v1/wallet/refund': () => {
         const orig = idem.get(body.idemKey);
         if (!orig) return { error: fail(404, 'CONSUME_NOT_FOUND', '找不到这笔扣费') };
@@ -168,7 +168,7 @@ test('接通行证：state 不对拒绝，新用户自动建号，停用的进�
   assert.match(decodeURIComponent(again.back.headers.get('location')), /账号已被停用/);
 });
 
-test('接通行证：扣费、余额不足、退回、兑换码、后台调整都走通行证并记本地流水', async () => {
+test('接通行证：扣费、余额不足、退回、后台调整都走通行证并记本地流水', async () => {
   const pass = fakePass();
   const app = createApp({ config: CONFIG, passFetchImpl: pass.fetch });
   app.db.prepare("INSERT INTO users (email, password_hash, role, points) VALUES ('trip@haowu.fun', 'scrypt$c2FsdA==$a2V5', 'admin', 3)").run();
@@ -185,16 +185,8 @@ test('接通行证：扣费、余额不足、退回、兑换码、后台调整�
   assert.equal(pass.wallet.get(pid), 3, '退回只退一次');
 
   const send = (path, body, method = 'POST') => admin.send(jsonRequest(path, body, method));
-  const codes = (await (await send('/api/admin/redeem', { points: 5, count: 2 })).json()).codes;
-  const ok = await (await send('/api/me/redeem', { code: codes[0] })).json();
-  assert.deepEqual(ok, { points: 5, balance: 8 });
-  assert.equal((await send('/api/me/redeem', { code: codes[0] })).status, 400);
-  pass.failGrant = true;
-  assert.equal((await send('/api/me/redeem', { code: codes[1] })).status, 502);
-  pass.failGrant = false;
-  assert.equal((await (await send('/api/me/redeem', { code: codes[1] })).json()).balance, 13, '入账失败的码可以重新兑换');
-
-  assert.equal((await (await send(`/api/admin/users/${adminUser.id}/points`, { delta: -3, note: '测试' })).json()).balance, 10);
+  assert.equal((await send('/api/me/redeem', { code: 'XJ-AAAA-BBBB-CCCC' })).status, 404, '兑换码在通行证里兑');
+  assert.equal((await (await send(`/api/admin/users/${adminUser.id}/points`, { delta: -3, note: '测试' })).json()).balance, 0);
   assert.equal((await send(`/api/admin/users/${adminUser.id}/points`, { delta: -99, note: '测试' })).status, 400);
   assert.equal((await send(`/api/admin/users/${adminUser.id}/password`, { password: 'whatever123' })).status, 410);
 
@@ -202,5 +194,5 @@ test('接通行证：扣费、余额不足、退回、兑换码、后台调整�
   assert.equal(ledger[0].points, -3);
   assert.equal(ledger[0].note, '测试');
   const local = app.db.prepare('SELECT type, points, balance_after FROM point_ledger ORDER BY id').all().map(r => [r.type, r.points, r.balance_after]);
-  assert.deepEqual(local, [['consume', -2, 1], ['refund', 2, 3], ['redeem', 5, 8], ['redeem', 5, 13], ['adjust', -3, 10]]);
+  assert.deepEqual(local, [['consume', -2, 1], ['refund', 2, 3], ['adjust', -3, 0]]);
 });

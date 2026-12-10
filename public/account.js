@@ -16,8 +16,8 @@
     });
     root.addEventListener('xunjing:points', () => { if (state.user) refresh(); });
     root.addEventListener('xunjing:insufficient', () => openAccount(passMode()
-      ? '积分不够了：去 Haowu 通行证充值，或输入兑换码。'
-      : '积分不够了：输入兑换码充值，或先去店铺购买兑换码。'));
+      ? '积分不够了：去 Haowu 通行证购买积分或兑换兑换码。'
+      : '积分不够了：请联系管理员加积分。'));
     try {
       state.config = await api.config();
     } catch (error) {
@@ -65,7 +65,6 @@
       actions[target.dataset.account]?.();
     });
     $('#authForm').addEventListener('submit', submitAuth);
-    $('#redeemForm').addEventListener('submit', submitRedeem);
     $('#passwordForm').addEventListener('submit', submitPassword);
     $('#daysInput')?.addEventListener('change', renderPricing);
   }
@@ -175,9 +174,6 @@
     $('#accountPoints').textContent = user.points;
     $('#accountAdmin').classList.toggle('hidden', user.role !== 'admin');
     const pass = state.config?.pass;
-    const buy = $('#buyLink');
-    buy.href = state.config?.buyUrl || '#';
-    buy.classList.toggle('hidden', Boolean(pass) || !state.config?.buyUrl);
     $('#passShopLink').href = pass ? `${pass.centerUrl}#shop` : '#';
     $('#passShopLink').classList.toggle('hidden', !pass);
     $('#passCenterLink').href = pass ? pass.centerUrl : '#';
@@ -186,7 +182,6 @@
     const pricing = state.config?.pricing || {};
     $('#accountPricing').textContent = Object.entries(PRICE_LABELS)
       .map(([key, label]) => `${label} ${pricing[key] ? `${pricing[key]} 积分${key === 'plan' ? '/天' : ''}` : '免费'}`).join(' · ');
-    setMessage('#redeemMessage', '');
     setMessage('#passwordMessage', '');
     if (!$('#accountDialog').open) $('#accountDialog').showModal();
     loadLedger();
@@ -203,21 +198,6 @@
         : '<li class="muted">还没有积分记录</li>';
     } catch (error) {
       list.innerHTML = `<li class="muted">${escapeHTML(error.message)}</li>`;
-    }
-  }
-
-  async function submitRedeem(event) {
-    event.preventDefault();
-    const input = $('#redeemCode');
-    try {
-      const { points, balance } = await api.post('/api/me/redeem', { code: input.value });
-      input.value = '';
-      setMessage('#redeemMessage', `兑换成功，增加 ${points} 积分。`);
-      $('#accountPoints').textContent = balance;
-      await refresh();
-      loadLedger();
-    } catch (error) {
-      setMessage('#redeemMessage', error.message, true);
     }
   }
 

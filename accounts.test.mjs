@@ -55,7 +55,7 @@ test('login, logout, wrong password and closed registration', async () => {
   const logout = await fetch(jsonRequest('/api/auth/logout', {}));
   assert.match(logout.headers.get('set-cookie'), /Max-Age=0/);
   assert.equal(await me(fetch), null);
-  await admin.fetch(jsonRequest('/api/admin/settings/site', { allowRegister: false, buyUrl: '' }, 'PUT'));
+  await admin.fetch(jsonRequest('/api/admin/settings/site', { allowRegister: false }, 'PUT'));
   const closed = await register(admin, 'late@example.com');
   assert.equal(closed.response.status, 403);
 });
@@ -114,23 +114,15 @@ test('admin adjusts points, resets passwords and disables users', async () => {
   assert.equal(summary.modelReady, false);
 });
 
-test('redeem codes are shown once, credit once and can be voided', async () => {
+test('self-hosted redeem codes and shop link are gone (they live in Haowu Pass now)', async () => {
   const app = createApp({});
   const admin = await signIn(app);
-  const { codes } = await (await admin.fetch(jsonRequest('/api/admin/redeem', { points: 20, count: 2, note: '首批' }))).json();
-  assert.equal(codes.length, 2);
-  assert.match(codes[0], /^XJ-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-  const listed = (await (await admin.fetch(new Request('http://local.test/api/admin/redeem'))).json()).items;
-  assert.equal(JSON.stringify(listed).includes(codes[0]), false);
-  const { cookie } = await register(admin, 'user@example.com');
-  const fetch = withCookie(app, cookie);
-  const redeemed = await fetch(jsonRequest('/api/me/redeem', { code: codes[0].toLowerCase().replaceAll('-', ' ') }));
-  assert.deepEqual(await redeemed.json(), { points: 20, balance: 30 });
-  assert.equal((await fetch(jsonRequest('/api/me/redeem', { code: codes[0] }))).status, 400);
-  const second = listed.find(item => codes[1].endsWith(item.tail));
-  await admin.fetch(jsonRequest(`/api/admin/redeem/${second.id}/void`, {}));
-  const voided = await fetch(jsonRequest('/api/me/redeem', { code: codes[1] }));
-  assert.equal((await voided.json()).error.message, '兑换码无效');
+  assert.equal((await admin.fetch(jsonRequest('/api/admin/redeem', { points: 20, count: 2 }))).status, 404);
+  assert.equal((await admin.fetch(jsonRequest('/api/me/redeem', { code: 'XJ-AAAA-BBBB-CCCC' }))).status, 404);
+  const saved = await admin.fetch(jsonRequest('/api/admin/settings/site', { allowRegister: false, buyUrl: 'https://shop.example.com/item/1' }, 'PUT'));
+  assert.deepEqual((await saved.json()).site, { allowRegister: false });
+  const config = await (await admin.fetch(new Request('http://local.test/api/config'))).json();
+  assert.equal('buyUrl' in config, false);
 });
 
 test('settings expose only key tails; config tells the page prices and readiness', async () => {
@@ -154,19 +146,6 @@ test('cross-site writes are rejected and proxy IPs are trusted only from private
   assert.equal(clientIp(forwarded, { remoteAddress: '172.18.0.1' }, { trustProxy: true }), '8.8.8.8');
   assert.equal(clientIp(forwarded, { remoteAddress: '1.2.3.4' }, { trustProxy: true }), '1.2.3.4');
   assert.equal(clientIp(forwarded, { remoteAddress: '172.18.0.1' }, { trustProxy: false }), '172.18.0.1');
-});
-
-test('shop link saves separately from the register switch and shows in page config', async () => {
-  const admin = await signIn(createApp({}));
-  await admin.fetch(jsonRequest('/api/admin/settings/site', { allowRegister: false }, 'PUT'));
-  const saved = await admin.fetch(jsonRequest('/api/admin/settings/site', { buyUrl: ' https://shop.example.com/item/1 ' }, 'PUT'));
-  assert.deepEqual((await saved.json()).site, { allowRegister: false, buyUrl: 'https://shop.example.com/item/1' });
-  const config = await (await admin.fetch(new Request('http://local.test/api/config'))).json();
-  assert.equal(config.buyUrl, 'https://shop.example.com/item/1');
-  const bad = await admin.fetch(jsonRequest('/api/admin/settings/site', { buyUrl: 'javascript:alert(1)' }, 'PUT'));
-  assert.equal(bad.status, 400);
-  const cleared = await admin.fetch(jsonRequest('/api/admin/settings/site', { buyUrl: '' }, 'PUT'));
-  assert.deepEqual((await cleared.json()).site, { allowRegister: false, buyUrl: '' });
 });
 
 test('plan cost scales with the number of days', async () => {

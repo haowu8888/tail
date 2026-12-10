@@ -21,7 +21,6 @@ const { createConfiguredProvider } = require('./model-settings.cjs');
 const { httpError, json, errorResponse } = require('./http-errors.cjs');
 const { openDatabase } = require('./db.cjs');
 const { createAccounts } = require('./accounts.cjs');
-const { createRedeem } = require('./redeem.cjs');
 const { createSettingsStore } = require('./settings-store.cjs');
 const { createAccountRoutes, unauthorized } = require('./account-routes.cjs');
 const { createAdminRoutes } = require('./admin-routes.cjs');
@@ -81,9 +80,8 @@ function createApp(options = {}) {
         ? createPassClient({ url: config.passUrl, clientId: config.passClientId, clientSecret: config.passClientSecret, fetchImpl: options.passFetchImpl || globalThis.fetch })
         : null;
     const accounts = createAccounts({ db, settings, pass });
-    const redeem = createRedeem({ db, accounts });
-    const accountRoutes = createAccountRoutes({ accounts, redeem, config });
-    const adminRoutes = createAdminRoutes({ db, accounts, redeem, settings, provider, listModels });
+    const accountRoutes = createAccountRoutes({ accounts, config });
+    const adminRoutes = createAdminRoutes({ db, accounts, settings, provider, listModels });
     const passRoutes = createPassRoutes({ accounts, pass, config });
     const services = { provider, buildTrip, buildTips, lookupSpot, suggestIdeas, legPlanner, weather, shares, settings, accounts, accountRoutes, adminRoutes, passRoutes, pass };
     const fetch = (request, context = {}) => routeRequest({ request, context, config, services, publicDir, enforceRateLimit });
@@ -180,7 +178,6 @@ function clientConfig(config, settings, pass) {
         pricing,
         welcome,
         allowRegister: site.allowRegister,
-        buyUrl: site.buyUrl,
         // 接了通行证：登录跳通行证，充值去通行证账号中心
         pass: pass ? { centerUrl: `${pass.url}/` } : null
     };

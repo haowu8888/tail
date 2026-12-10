@@ -205,13 +205,6 @@ function createAccounts({ db, settings, pass = null, now = () => new Date() }) {
             return result.balance;
         },
 
-        // idemKey：同一来源（比如同一张兑换码）只入账一次
-        async credit(userId, points, type, note, idemKey) {
-            if (!pass) return changePoints(userId, points, type, note);
-            const result = await pass.grant(passUserIdOf(userId), points, idemKey || newIdemKey('xjc'), note);
-            if (!result.duplicate) mirror(userId, points, type, note, result.balance);
-            return result.balance;
-        },
 
         async ledger(userId, limit = 50) {
             if (!pass) {

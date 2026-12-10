@@ -39,8 +39,6 @@
 .balance-card span { font-size: 12px; font-weight: 800; opacity: .85; }
 .balance-card b { font-size: 36px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .balance-card small { font-size: 12px; opacity: .85; line-height: 1.5; }
-.redeem-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-.redeem-row .primary-btn { padding: 0 18px; }
 .shop-btn { display: flex; align-items: center; justify-content: center; color: var(--brand-dark); text-decoration: none; }
 .dark .shop-btn { color: var(--brand); }
 .account-sub { margin: 6px 0 0; font-size: 14px; }

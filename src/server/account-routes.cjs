@@ -5,10 +5,9 @@ const { readSessionToken, sessionCookie, clearedCookie, clientIp, createAttemptL
 
 const AUTH_WINDOW_MS = 15 * 60_000;
 
-// /api/auth/* 和 /api/me/*：注册、登录、退出、当前用户、积分记录、兑换码、改密码
-function createAccountRoutes({ accounts, redeem, config }) {
+// /api/auth/* 和 /api/me/*：注册、登录、退出、当前用户、积分记录、改密码
+function createAccountRoutes({ accounts, config }) {
     const limitAuth = createAttemptLimiter({ max: 20, windowMs: AUTH_WINDOW_MS, message: '尝试太频繁，请 15 分钟后再试' });
-    const limitRedeem = createAttemptLimiter({ max: 10, windowMs: AUTH_WINDOW_MS, message: '兑换太频繁，请 15 分钟后再试' });
 
     function withSession(request, data, token) {
         const response = json(data);
@@ -39,10 +38,6 @@ function createAccountRoutes({ accounts, redeem, config }) {
         if (!pathname.startsWith('/api/me/')) return null;
         if (!user) throw unauthorized();
         if (pathname === '/api/me/ledger' && method === 'GET') return json({ items: await accounts.ledger(user.id) });
-        if (pathname === '/api/me/redeem' && method === 'POST') {
-            limitRedeem(`redeem:${user.id}`);
-            return json(await redeem.redeem(user, await readJSON(request)));
-        }
         if (pathname === '/api/me/password' && method === 'POST') {
             const raw = await readJSON(request);
             limitAuth(`password:${user.id}`);

@@ -6,7 +6,7 @@ const { validateModelSettings } = require('./model-settings.cjs');
 const PAGE_SIZE = 50;
 
 // /api/admin/*：只有管理员能访问
-function createAdminRoutes({ db, accounts, redeem, settings, provider, listModels }) {
+function createAdminRoutes({ db, accounts, settings, provider, listModels }) {
     const routes = [
         ['GET', /^\/api\/admin\/summary$/, () => summary(db, settings)],
         ['GET', /^\/api\/admin\/users$/, ({ url }) => listUsers(db, url.searchParams)],
@@ -34,10 +34,7 @@ function createAdminRoutes({ db, accounts, redeem, settings, provider, listModel
             await provider.completeJSON('输出 [{"ok":true}]', 0, { signal, modelConfig: validateModelSettings(settings.withSavedKey(body)) });
             return { ok: true };
         }],
-        ['POST', /^\/api\/admin\/settings\/models$/, ({ body, signal }) => listModels(settings.withSavedKey(body), signal)],
-        ['GET', /^\/api\/admin\/redeem$/, () => ({ items: redeem.list() })],
-        ['POST', /^\/api\/admin\/redeem$/, ({ body }) => ({ codes: redeem.generate(body || {}) })],
-        ['POST', /^\/api\/admin\/redeem\/(\d+)\/void$/, ({ id }) => { redeem.void(id); return { ok: true }; }]
+        ['POST', /^\/api\/admin\/settings\/models$/, ({ body, signal }) => listModels(settings.withSavedKey(body), signal)]
     ];
 
     return async function handle({ request, pathname, user, readJSON }) {
@@ -65,7 +62,6 @@ function summary(db, settings) {
         pointsOutstanding: count('SELECT SUM(points) AS total FROM users'),
         consumedToday: -count("SELECT SUM(points) AS total FROM point_ledger WHERE type IN ('consume', 'refund') AND created_at >= ?", since),
         plansToday: count("SELECT COUNT(*) AS total FROM point_ledger WHERE type = 'consume' AND note LIKE '生成行程%' AND created_at >= ?", since),
-        activeCodes: count("SELECT COUNT(*) AS total FROM redeem_codes WHERE status = 'active'"),
         modelReady: Boolean(described.model),
         amapReady: Boolean(described.amap)
     };

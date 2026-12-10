@@ -4,7 +4,6 @@
   const $ = selector => document.querySelector(selector);
   const api = window.ApiClient;
   const TYPE_LABELS = { grant: '赠送', consume: '消耗', refund: '退回', adjust: '调整', redeem: '兑换' };
-  const STATUS_LABELS = { active: '可用', used: '已使用', void: '已作废' };
   // 首页旧版把模型配置存在浏览器里；后台还没配置时拿来预填
   const LEGACY_MODEL_KEY = 'xunjing_model_settings';
   const LEGACY_SOURCE_KEY = 'xunjing_source_settings';
@@ -52,12 +51,10 @@
       state.users = { page: 1, q: $('#userQuery').value.trim() };
       loadUsers();
     });
-    $('#redeemGenerate').addEventListener('submit', generateCodes);
     $('#modelForm').addEventListener('submit', event => saveSettings(event, 'model', readModelForm, '#modelMessage', '模型配置已保存'));
     $('#amapForm').addEventListener('submit', event => saveSettings(event, 'amap', () => ({ amapKey: $('#amapKey').value.trim() }), '#amapMessage', '高德 Key 已保存'));
     $('#pricingForm').addEventListener('submit', event => saveSettings(event, 'pricing', readPricingForm, '#pricingMessage', '积分规则已保存'));
     $('#siteForm').addEventListener('submit', event => saveSettings(event, 'site', () => ({ allowRegister: $('#allowRegister').checked }), '#siteMessage', '已保存'));
-    $('#shopForm').addEventListener('submit', event => saveSettings(event, 'site', () => ({ buyUrl: $('#shopUrl').value.trim() }), '#shopMessage', '已保存，用户能看到去店铺购买的按钮'));
     $('#modelList').addEventListener('change', () => { if ($('#modelList').value) $('#modelName').value = $('#modelList').value; });
     $('#actionForm').addEventListener('submit', submitAction);
     window.addEventListener('hashchange', () => { const tab = readHashTab(); if (tab && tab !== state.tab && state.me) selectTab(tab); });
@@ -73,7 +70,7 @@
     if (location.hash.slice(1) !== tab) history.replaceState(null, '', `#${tab}`);
     document.querySelectorAll('[data-tab]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.tab === tab)));
     document.querySelectorAll('[data-panel]').forEach(panel => panel.classList.toggle('hidden', panel.dataset.panel !== tab));
-    const loaders = { overview: loadOverview, users: loadUsers, ledger: loadLedger, redeem: loadCodes, settings: loadSettings };
+    const loaders = { overview: loadOverview, users: loadUsers, ledger: loadLedger, settings: loadSettings };
     loaders[tab]().catch(error => toast(error.message, true));
   }
 
@@ -91,8 +88,6 @@
       'user-ledger': () => { state.ledger = { page: 1, userId: id, email: target.dataset.email }; selectTab('ledger'); },
       'clear-ledger-filter': () => { state.ledger = { page: 1, userId: 0, email: '' }; loadLedger(); },
       page: () => changePage(target.dataset.list, Number(target.dataset.page)),
-      'void-code': () => voidCode(id),
-      'copy-codes': copyCodes,
       'test-model': testModel,
       'fetch-models': fetchModels,
       'clear-amap': clearAmap,
@@ -106,7 +101,7 @@
     const data = await api.get('/api/admin/summary');
     const stats = [
       ['用户总数', data.users], ['今日新注册', data.newUsersToday], ['今日生成行程', data.plansToday],
-      ['今日消耗积分', data.consumedToday], ['用户积分余额合计', data.pointsOutstanding], ['可用兑换码', data.activeCodes]
+      ['今日消耗积分', data.consumedToday], ['用户积分余额合计', data.pointsOutstanding]
     ];
     $('#statGrid').innerHTML = stats.map(([label, value]) => `<div class="stat-card"><span>${label}</span><b>${Number(value).toLocaleString('zh-CN')}</b></div>`).join('');
     const alerts = [];
@@ -215,49 +210,6 @@
     return list === 'users' ? loadUsers() : loadLedger();
   }
 
-  // 兑换码
-  async function loadCodes() {
-    const [{ items }, settings] = await Promise.all([api.get('/api/admin/redeem'), api.get('/api/admin/settings')]);
-    renderShop(settings.site.buyUrl);
-    $('#codeRows').innerHTML = items.length ? items.map(item => `<tr class="${item.status === 'active' ? '' : 'is-disabled'}">
-      <td data-label="尾号"><code>…${escapeHTML(item.tail)}</code></td>
-      <td data-label="积分" class="num">${item.points}</td>
-      <td data-label="备注">${escapeHTML(item.note) || '—'}</td>
-      <td data-label="状态"><span class="badge code-${item.status}">${STATUS_LABELS[item.status]}</span></td>
-      <td data-label="使用者" class="email">${item.usedBy ? `${escapeHTML(item.usedBy)}<small>${formatTime(item.usedAt)}</small>` : '—'}</td>
-      <td data-label="生成时间">${formatTime(item.createdAt)}</td>
-      <td data-label="操作" class="row-actions">${item.status === 'active' ? `<button class="chip-btn danger" type="button" data-admin="void-code" data-id="${item.id}">作废</button>` : ''}</td></tr>`).join('')
-      : '<tr><td colspan="7" class="empty">还没有生成过兑换码</td></tr>';
-  }
-
-  function renderShop(url) {
-    $('#shopUrl').value = url || '';
-    $('#shopState').textContent = url ? '已设置' : '未设置';
-    $('#shopState').className = `badge ${url ? 'on' : 'off'}`;
-  }
-
-  async function generateCodes(event) {
-    event.preventDefault();
-    const payload = { points: Number($('#codePoints').value), count: Number($('#codeCount').value), note: $('#codeNote').value.trim() };
-    const { codes } = await api.post('/api/admin/redeem', payload).catch(error => { toast(error.message, true); return {}; });
-    if (!codes) return;
-    $('#codeText').value = codes.join('\n');
-    $('#codeOutput').classList.remove('hidden');
-    toast(`已生成 ${codes.length} 张`);
-    await loadCodes();
-  }
-
-  async function copyCodes() {
-    await navigator.clipboard.writeText($('#codeText').value);
-    toast('已复制');
-  }
-
-  async function voidCode(id) {
-    await api.post(`/api/admin/redeem/${id}/void`, {});
-    toast('已作废');
-    await loadCodes();
-  }
-
   // 配置
   async function loadSettings() {
     const settings = await api.get('/api/admin/settings');
@@ -319,8 +271,7 @@
         $('#amapKey').value = '';
         $('#amapKey').placeholder = settings.amap ? `已保存 …${settings.amap.keyTail}，填写新 Key 可替换` : '未配置';
       }
-      if (section === 'site') renderShop(settings.site.buyUrl);
-      setMessage(messageSelector, section === 'site' && messageSelector === '#shopMessage' && !settings.site.buyUrl ? '已清空店铺链接，用户不会看到购买入口' : done);
+      setMessage(messageSelector, done);
     } catch (error) {
       setMessage(messageSelector, error.message, true);
     } finally {

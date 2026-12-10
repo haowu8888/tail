@@ -87,7 +87,8 @@ npm start            # Windows 也可以双击 start.cmd
 2. **配置 → 高德 Key（可选，强烈建议）**：高德开放平台 → 控制台 → 应用管理 → 添加 Key，服务平台选 **Web服务**。不填也能用，但没有照片评分、真实路线和天气，两站之间只显示直线距离。
 3. **配置 → 积分规则**：注册赠送多少，生成行程 / 推荐去哪玩 / 替换景点 / 游玩参考各扣多少（0 = 免费）。生成行程按天计费：每天单价 × 天数。默认赠送 10，生成行程每天 1（3 天行程扣 3）、推荐 1、替换景点 1、游玩参考免费。首页会按当前选的天数显示本次要扣多少。
 4. **配置 → 注册**：可关闭注册。
-5. **兑换码 → 店铺链接**：填卖兑换码的店铺或商品链接（闲鱼、淘宝、发卡平台等）。用户的账号窗口里会出现“去店铺购买”按钮，积分不够时也会自动弹出这个充值窗口；留空则不显示。
+
+卖积分（在线支付、兑换码、店铺链接）都在 Haowu 通行证里做，寻境本身不卖积分；不接通行证时只能由管理员在后台给用户加积分。
 
 配置存在服务端数据库里，所有用户共用；后台只显示 Key 的尾号，接口不会把 Key 返回给浏览器。服务端**不会**从环境变量读取模型或高德 Key。
 
@@ -95,8 +96,8 @@ npm start            # Windows 也可以双击 start.cmd
 
 - 邮箱 + 密码注册登录，密码 scrypt 加盐哈希，会话是 30 天的 HttpOnly Cookie（数据库只存令牌哈希）。登录注册按 IP 限流（15 分钟 20 次）。
 - 生成行程、推荐、替换景点等按次**先扣后用**，模型调用失败自动退回（用户自己取消的不退）；余额不够返回 402。查看分享链接不需要登录。
-- 用户点右上角积分可以看积分记录、输入兑换码、修改密码。
-- 后台：**概览**（用户数、今日生成、今日消耗等）、**用户**（搜索、调积分、看流水、重置密码、停用）、**积分流水**、**兑换码**（店铺链接；批量生成，明文只显示一次，库里只存哈希和尾号；可作废）、**配置**。
+- 用户点右上角积分可以看积分记录、修改密码；接通行证时有「去 Haowu 通行证购买积分 / 兑换码」入口。
+- 后台：**概览**（用户数、今日生成、今日消耗等）、**用户**（搜索、调积分、看流水、重置密码、停用）、**积分流水**、**配置**。
 - 管理员忘记密码：在服务器上运行 `npm run admin:reset-password -- 新密码`（Docker 里是 `docker exec xunjing npm run admin:reset-password -- 新密码`）。
 
 ### Docker
@@ -106,7 +107,7 @@ docker build -t xunjing .
 docker run --rm -p 4174:4174 -e TRUST_PROXY=1 -v xunjing-data:/app/data xunjing
 ```
 
-数据都在 `data/`：`app.sqlite`（用户、积分、兑换码、后台配置）和 `shares/`（分享短链接）。容器不挂卷的话，重启后数据会丢。
+数据都在 `data/`：`app.sqlite`（用户、积分、后台配置；旧版兑换码表只留作历史记录）和 `shares/`（分享短链接）。容器不挂卷的话，重启后数据会丢。
 
 ### 线上发布（Flow）
 
@@ -162,8 +163,8 @@ docker run --rm -p 4174:4174 -e TRUST_PROXY=1 -v xunjing-data:/app/data xunjing
 | `POST /api/share` / `GET /api/share/:id` | 保存 / 读取分享的行程 |
 | `GET /api/config` | 站点状态：模型是否配置、是否有高德、各操作价格、是否开放注册 |
 | `POST /api/auth/register` / `login` / `logout`，`GET /api/auth/me` | 注册（第一个账号是管理员）/ 登录 / 退出 / 当前用户 |
-| `GET /api/me/ledger`，`POST /api/me/redeem` / `password` | 积分记录 / 兑换码 / 改密码 |
-| `/api/admin/*` | 后台（仅管理员）：`summary`、`users`（`/:id/points`、`/disable`、`/password`）、`ledger`、`settings`（`model`、`amap`、`pricing`、`site`、`test`、`models`）、`redeem` |
+| `GET /api/me/ledger`，`POST /api/me/password` | 积分记录 / 改密码 |
+| `/api/admin/*` | 后台（仅管理员）：`summary`、`users`（`/:id/points`、`/disable`、`/password`）、`ledger`、`settings`（`model`、`amap`、`pricing`、`site`、`test`、`models`） |
 | `GET /health` | 健康检查 |
 
 ## 项目结构
@@ -178,7 +179,6 @@ src/server/
   account-routes.cjs       /api/auth/* 与 /api/me/*
   admin-routes.cjs         /api/admin/* 后台接口
   settings-store.cjs       后台配置：模型、高德 Key、积分规则、注册开关
-  redeem.cjs               兑换码生成、兑换、作废
   session.cjs              Cookie、客户端 IP、同源校验
   plan-service.cjs         生成流程编排（天气 → 初稿 → 高德 + 路线 + 参考 + 住宿并行 → 合成）
   plan-stream.cjs          SSE 进度和中途错误事件
@@ -194,7 +194,7 @@ src/server/
 public/
   index.html  app.js       页面与主交互
   api-client.js            前端调用后端（401 时弹登录，扣积分后刷新余额）
-  account.js               顶栏登录 / 积分、注册登录弹窗、兑换码
+  account.js               顶栏登录 / 积分、注册登录弹窗
   admin.html  admin.js     后台管理页
   trip-model.js            不可变行程更新，编辑后重算
   map-view.js              Leaflet 地图，按路段画真实道路
@@ -236,6 +236,6 @@ npm test        # node:test，目前 106 个用例
 配齐 `PASS_URL`、`PASS_CLIENT_ID`、`PASS_CLIENT_SECRET`（和 `PUBLIC_URL`）后改用 [Haowu 通行证](https://github.com/haowu8888/haowu-pass) 登录和积分：
 
 - 登录：`/auth/login` 跳通行证，`/auth/callback` 换用户后建本站会话；本地注册、登录、改密码关闭。
-- 积分：扣费、退回、兑换码入账、后台调整都调通行证接口（idemKey 幂等），本地 `users.points` 和 `point_ledger` 只做缓存和本站统计。
+- 积分：扣费、退回、后台调整都调通行证接口（idemKey 幂等），本地 `users.points` 和 `point_ledger` 只做缓存和本站统计。
 - 老账号：启动时自动迁移（`migrate:xunjing:<id>`），用原邮箱和原密码登录通行证，积分一并转过去；没迁成功的在用户登录时再迁。
-- 充值：账号窗口里「去 Haowu 通行证充值」，寻境原来的 XJ 兑换码照常可用。
+- 充值：账号窗口里「去 Haowu 通行证购买积分 / 兑换码」。寻境自己的 XJ 兑换码已下线（下线时没有未用的码）。

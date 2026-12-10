@@ -6,7 +6,7 @@ const { validateModelSettings, validateSourceSettings } = require('./model-setti
 // 每次操作扣的积分；0 表示免费。plan 是生成行程每天的价格，实际扣 plan × 天数
 const DEFAULT_PRICING = { welcome: 10, plan: 1, ideas: 1, spot: 1, tips: 0 };
 const PRICING_LIMIT = 10_000;
-const DEFAULT_SITE = { allowRegister: true, buyUrl: '' };
+const DEFAULT_SITE = { allowRegister: true };
 
 function createSettingsStore({ db }) {
     function read(key, fallback) {
@@ -30,7 +30,8 @@ function createSettingsStore({ db }) {
             return amapKey ? { amapKey } : undefined;
         },
         pricing: () => ({ ...DEFAULT_PRICING, ...read('pricing', {}) }),
-        site: () => ({ ...DEFAULT_SITE, ...read('site', {}) }),
+        // 老数据里可能还有已下线的店铺链接 buyUrl，只取注册开关
+        site: () => ({ allowRegister: read('site', {}).allowRegister ?? DEFAULT_SITE.allowRegister }),
 
         // apiKey 留空表示沿用已保存的 Key
         saveModel(input) {
@@ -60,11 +61,9 @@ function createSettingsStore({ db }) {
             write('pricing', pricing);
             return pricing;
         },
-        // 只改传了的字段：注册开关在“配置”，店铺链接在“兑换码”，分开保存
         saveSite(input) {
             const site = this.site();
             if (input?.allowRegister !== undefined) site.allowRegister = Boolean(input.allowRegister);
-            if (input?.buyUrl !== undefined) site.buyUrl = validateShopUrl(input.buyUrl);
             write('site', site);
             return site;
         },
@@ -81,16 +80,6 @@ function createSettingsStore({ db }) {
             };
         }
     };
-}
-
-// 店铺链接（闲鱼/淘宝/发卡平台等），留空表示不显示购买入口
-function validateShopUrl(value) {
-    const text = String(value || '').trim();
-    if (!text) return '';
-    let url;
-    try { url = new URL(text); } catch { throw badRequest('店铺链接不是有效网址'); }
-    if (!['http:', 'https:'].includes(url.protocol) || text.length > 500) throw badRequest('店铺链接必须是 http:// 或 https:// 开头的完整网址');
-    return text;
 }
 
 function tail(value) {
