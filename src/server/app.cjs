@@ -99,10 +99,14 @@ async function routeRequest({ request, context, config, services, publicDir, enf
         const { pathname } = new URL(request.url);
         if (pathname === '/health') return json({ ok: true });
         if (pathname.startsWith('/auth/')) return await services.passRoutes({ request, pathname });
-        if (request.method === 'GET' && !pathname.startsWith('/api/')) {
+        if ((request.method === 'GET' || request.method === 'HEAD') && !pathname.startsWith('/api/')) {
             const seo = await services.seoRoutes({ request, pathname });
-            if (seo) return seo;
-            return await serveStatic(pathname, publicDir);
+            const res = seo || await serveStatic(pathname, publicDir);
+            if (request.method === 'HEAD') {
+                await res.body?.cancel();
+                return new Response(null, { status: res.status, headers: res.headers });
+            }
+            return res;
         }
         assertSameOrigin(request);
         if (pathname === '/api/analytics/event' && request.method === 'POST') {

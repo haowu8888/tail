@@ -17,7 +17,7 @@ const CITY_GUIDES = [
 
 function createSeoRoutes({ config, shares }) {
     return async function handleSeo({ request, pathname }) {
-        if (request.method !== 'GET') return null;
+        if (request.method !== 'GET' && request.method !== 'HEAD') return null;
 
         if (pathname === '/robots.txt') {
             const origin = resolveOrigin(request, config);

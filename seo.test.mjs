@@ -52,6 +52,15 @@ test('SEO endpoints serve robots.txt, sitemap.xml, SSR guides, SSR shared trip, 
     assert.match(sitemapXml, /https:\/\/tail\.haowu\.fun\/guides/);
     assert.match(sitemapXml, new RegExp(`https://tail\\.haowu\\.fun/trip/${id}`));
 
+    const headRobots = await app.fetch(new Request('http://local.test/robots.txt', { method: 'HEAD' }));
+    assert.equal(headRobots.status, 200);
+    assert.equal(await headRobots.text(), '');
+
+    const headSitemap = await app.fetch(new Request('http://local.test/sitemap.xml', { method: 'HEAD' }));
+    assert.equal(headSitemap.status, 200);
+    assert.match(headSitemap.headers.get('content-type') || '', /application\/xml/);
+    assert.equal(await headSitemap.text(), '');
+
     const tripRes = await app.fetch(new Request(`http://local.test/trip/${id}`));
     assert.equal(tripRes.status, 200);
     const tripHtml = await tripRes.text();
