@@ -79,7 +79,10 @@
     if (!target) return;
     const id = Number(target.dataset.id);
     const actions = {
-      theme: () => document.documentElement.classList.toggle('dark'),
+      theme: () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        try { localStorage.setItem('xunjing_theme', isDark ? 'dark' : 'light'); } catch { /* 忽略 */ }
+      },
       reload: loadOverview,
       'go-settings': () => selectTab('settings'),
       'user-points': () => openAction('points', id, target.dataset.email),

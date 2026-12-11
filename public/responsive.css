@@ -40,9 +40,11 @@ button:disabled { cursor: not-allowed; opacity: 0.52; transform: none !important
 
 @media (max-width: 520px) {
   .topbar { height: 64px; padding-inline: 12px; }
-  .top-actions { gap: 6px; }
+  .top-actions, .account-area { gap: 6px; }
   .topbar .ghost-btn, .topbar .icon-btn, .topbar .primary-btn, .topbar .points-chip { min-height: 36px; height: 36px; font-size: 13px; }
   .top-nav-btn { padding: 0 10px; }
+  .topbar .points-chip, .account-area .primary-btn { padding: 0 10px; }
+  .points-chip b { font-size: 14px; }
   .topbar .icon-btn { width: 36px; }
   .workspace { scroll-margin-top: 64px; padding-inline: 12px; }
   .view-switch { top: 72px; }
@@ -64,6 +66,8 @@ button:disabled { cursor: not-allowed; opacity: 0.52; transform: none !important
 @media (max-width: 400px) {
   .top-nav-btn svg { display: none; }
   .top-nav-btn { padding: 0 8px; font-size: 12px; }
+  .topbar .points-chip { padding: 0 9px; gap: 4px; }
+  .points-chip .points-icon { width: 14px; height: 14px; }
 }
 
 @media print {

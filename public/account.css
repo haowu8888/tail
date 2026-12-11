@@ -1,24 +1,41 @@
 /* 顶栏账号区 */
-.account-area { display: flex; align-items: center; gap: 10px; }
+.account-area { display: flex; align-items: center; gap: 8px; }
 .account-area .primary-btn { padding: 0 16px; }
 .admin-link { display: inline-flex; align-items: center; text-decoration: none; }
 .points-chip {
   display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--brand) 40%, var(--line-strong));
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 13px;
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--line-strong));
   border-radius: 12px;
-  color: var(--brand-dark);
-  background: color-mix(in srgb, var(--brand) 10%, var(--panel-solid));
-  line-height: 44px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--brand) 8%, var(--panel-solid));
+  font-weight: 900;
+  white-space: nowrap;
+  transition: border-color .16s, background-color .16s, color .16s, box-shadow .16s, transform .14s;
 }
-.dark .points-chip { color: var(--brand); }
-.points-chip b { font-size: 17px; font-variant-numeric: tabular-nums; }
-.points-chip span { font-size: 12px; font-weight: 800; }
+.points-chip:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 13%, var(--panel-solid));
+  box-shadow: 0 4px 12px rgba(23, 34, 30, 0.08);
+  transform: translateY(-1px);
+}
+.dark .points-chip:hover:not(:disabled) {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+.points-chip .points-icon { flex-shrink: 0; color: var(--accent); transition: transform .16s; }
+.dark .points-chip .points-icon { color: var(--star); }
+.points-chip:hover:not(:disabled) .points-icon { transform: scale(1.06); }
+.points-chip .points-meta { display: inline-flex; align-items: baseline; gap: 3px; line-height: 1; }
+.points-chip b { color: var(--brand-dark); font-size: 15px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.dark .points-chip b { color: var(--brand); }
+.points-chip .points-unit { color: var(--muted); font-size: 12px; font-weight: 800; line-height: 1; }
 
-.cost-note { margin: 12px 0 0; color: rgba(255, 255, 255, 0.82); font-size: 13px; font-weight: 700; }
+.cost-note { margin: 12px 0 0; color: rgba(255, 255, 255, 0.82); font-size: 13px; font-weight: 700; line-height: 1.5; }
 
 /* 登录 / 账号弹窗 */
 .account-dialog .dialog-body { display: grid; gap: 12px; width: min(440px, calc(100vw - 32px)); }
@@ -36,10 +53,20 @@
 .dark .link-btn { color: var(--brand); }
 
 .balance-card { display: grid; gap: 2px; padding: 16px; border-radius: 16px; color: #fff; background: linear-gradient(135deg, var(--brand-dark), color-mix(in srgb, var(--brand-dark) 60%, var(--accent))); }
+.dark .balance-card { background: linear-gradient(135deg, #0b7a54, color-mix(in srgb, #0b7a54 68%, var(--accent))); }
 .balance-card span { font-size: 12px; font-weight: 800; opacity: .85; }
 .balance-card b { font-size: 36px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .balance-card small { font-size: 12px; opacity: .85; line-height: 1.5; }
-.shop-btn { display: flex; align-items: center; justify-content: center; color: var(--brand-dark); text-decoration: none; }
+.shop-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--line-strong));
+  color: var(--brand-dark);
+  background: color-mix(in srgb, var(--brand) 8%, var(--panel-solid));
+  text-decoration: none;
+}
 .dark .shop-btn { color: var(--brand); }
 .account-sub { margin: 6px 0 0; font-size: 14px; }
 .ledger-list { display: grid; gap: 2px; max-height: 220px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
@@ -54,12 +81,11 @@
 .ledger-list em.minus { color: var(--accent); }
 .password-box summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 800; }
 .password-box form { display: grid; gap: 10px; margin-top: 10px; }
-.account-dialog menu { margin-top: 4px; }
+.account-dialog menu { flex-wrap: wrap; margin-top: 4px; }
 .account-dialog menu .ghost-btn { display: inline-flex; align-items: center; text-decoration: none; }
 
 @media (max-width: 640px) {
-  .admin-link { display: none; }
-  .account-area .primary-btn, .points-chip { min-height: 36px; height: 36px; line-height: 1; padding: 0 11px; }
+  .account-area .admin-link { display: none; }
 }
 @media print { .account-area, .cost-note { display: none; } }
 .pass-login { display: flex; align-items: center; justify-content: center; text-decoration: none; }

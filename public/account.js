@@ -4,6 +4,8 @@
   const $ = selector => document.querySelector(selector);
   const TYPE_LABELS = { grant: '赠送', welcome: '赠送', recharge: '充值', consume: '消耗', refund: '退回', adjust: '调整', redeem: '兑换' };
   const PRICE_LABELS = { plan: '生成行程', ideas: '推荐去哪玩', spot: '替换景点', tips: '游玩参考' };
+  const ADMIN_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3.5v5.5c0 4.6-3 7.9-7 9-4-1.1-7-4.4-7-9V6.5L12 3z"/><path d="M9.5 12l1.8 1.8 3.5-3.8"/></svg>';
+  const POINTS_ICON = '<svg class="points-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l1.3 3.2 3.2 1.3-3.2 1.3L12 16.5l-1.3-3.2L7.5 12l3.2-1.3z"/></svg>';
   const state = { user: null, config: null, needsAdmin: false, mode: 'login' };
   let api;
 
@@ -75,8 +77,8 @@
     if (!user) {
       area.innerHTML = '<button class="primary-btn account-login" type="button" data-account="login">登录</button>';
     } else {
-      area.innerHTML = `${user.role === 'admin' ? '<a class="ghost-btn admin-link" href="/admin">后台</a>' : ''}
-        <button class="points-chip" type="button" data-account="open" title="${escapeHTML(user.email)}"><b>${user.points}</b><span>积分</span></button>`;
+      area.innerHTML = `${user.role === 'admin' ? `<a class="ghost-btn top-nav-btn admin-link" href="/admin">${ADMIN_ICON}<span>后台</span></a>` : ''}
+        <button class="points-chip" type="button" data-account="open" title="${escapeHTML(user.email)} · 查看积分与账号" aria-label="当前 ${user.points} 积分，点击查看账号">${POINTS_ICON}<span class="points-meta"><b>${user.points}</b><span class="points-unit">积分</span></span></button>`;
     }
     renderPricing();
   }
