@@ -1,4 +1,4 @@
-const CACHE_NAME = 'xunjing-v23';
+const CACHE_NAME = 'xunjing-v24';
 const ASSETS = ['/', '/styles.css', '/source-view.css', '/responsive.css', '/account.css', '/api-client.js', '/account.js', '/loading.js', '/storage.js', '/map-view.js', '/dianping-cities.js', '/source-view.js', '/exporters.js', '/trip-model.js', '/trip-tools.js', '/share-image.js', '/idea-view.js', '/app.js', '/planner-core.js', '/manifest.webmanifest', '/icon.svg', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
 
 self.addEventListener('install', event => {

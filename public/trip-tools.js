@@ -38,7 +38,7 @@
     const title = document.createElement('h3');
     title.textContent = trip.title;
     const description = document.createElement('p');
-    description.textContent = `${trip.dest} · ${trip.spots.length} 站`;
+    description.textContent = `${trip.dest} · ${trip.days ? `${trip.days} 天 · ` : ''}${trip.spots.length} 站`;
     const actions = document.createElement('div');
     actions.className = 'spot-actions';
     actions.append(
@@ -80,7 +80,8 @@
     }
     const calendar = type === 'ics';
     const ext = calendar ? 'ics' : 'json';
-    const startDate = calendar ? prompt('出发日期（YYYY-MM-DD）') : undefined;
+    const defaultDate = trip.startDate || new Date().toISOString().slice(0, 10);
+    const startDate = calendar ? prompt('出发日期（YYYY-MM-DD）', defaultDate) : undefined;
     if (calendar && startDate === null) return;
     downloadText({ filename: `${trip.dest}-行程.${ext}`, mime: calendar ? 'text/calendar' : 'application/json', text: calendar ? options.exporters.toICS(trip, { startDate }) : options.exporters.toJSON(trip) });
     options.setStatus('已导出', `${ext.toUpperCase()} 文件已生成。`);

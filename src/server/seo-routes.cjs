@@ -159,13 +159,13 @@ function renderGuidesIndex({ origin, savedShares }) {
         url: `${origin}/guides`
     };
     const cityCards = CITY_GUIDES.map(item => `
-      <article class="card">
+      <article class="card guide-card" data-search="${escapeHtml(`${item.city} ${item.theme} ${item.subtitle} ${item.spots.join(' ')}`.toLowerCase())}">
         <div class="badge">${item.days} 天 · ${escapeHtml(item.theme)}</div>
         <h2><a href="/guides/${encodeURIComponent(item.city)}">${escapeHtml(item.city)} ${item.days} 日游攻略</a></h2>
-        <p>${escapeHtml(item.subtitle)}</p>
-        <p class="spots">必去站点：${escapeHtml(item.spots.join(' · '))}</p>
+        <p class="card-desc">${escapeHtml(item.subtitle)}</p>
+        <div class="spot-tags">${item.spots.map(s => `<span>${escapeHtml(s)}</span>`).join('')}</div>
         <div class="actions">
-          <a class="btn primary" href="/?dest=${encodeURIComponent(item.city)}&days=${item.days}">一键生成同款</a>
+          <a class="btn primary" href="/?dest=${encodeURIComponent(item.city)}&days=${item.days}&theme=${encodeURIComponent(item.theme)}">一键生成同款</a>
           <a class="btn ghost" href="/guides/${encodeURIComponent(item.city)}">查看专题</a>
         </div>
       </article>`).join('');
@@ -198,10 +198,32 @@ function renderGuidesIndex({ origin, savedShares }) {
         <p>${escapeHtml(description)}</p>
       </header>
       <section class="section">
-        <h2>热门目的地专题</h2>
-        <div class="grid">${cityCards}</div>
+        <div class="section-head">
+          <h2>热门目的地专题</h2>
+          <input class="filter-input" id="guideFilter" type="search" placeholder="筛选城市、主题或景点（如：重庆、美食）" aria-label="筛选城市攻略">
+        </div>
+        <div class="grid" id="guideGrid">${cityCards}</div>
+        <p class="muted hidden" id="guideEmpty">没有匹配的城市攻略，可以直接回首页输入任意城市由 AI 规划。</p>
       </section>
-      ${sharedSection}`
+      ${sharedSection}
+      <script>
+        (function(){
+          var input=document.getElementById('guideFilter');
+          var grid=document.getElementById('guideGrid');
+          var empty=document.getElementById('guideEmpty');
+          if(!input||!grid)return;
+          input.addEventListener('input',function(){
+            var q=input.value.trim().toLowerCase();
+            var shown=0;
+            grid.querySelectorAll('.guide-card').forEach(function(card){
+              var hit=!q||(card.getAttribute('data-search')||'').indexOf(q)!==-1;
+              card.style.display=hit?'':'none';
+              if(hit)shown++;
+            });
+            if(empty)empty.classList.toggle('hidden',shown>0);
+          });
+        })();
+      </script>`
     });
 }
 
@@ -229,7 +251,7 @@ function renderCityGuide({ origin, city, guide, savedShares }) {
         <h1>${escapeHtml(city)} ${days} 日游路线攻略</h1>
         <p>${escapeHtml(description)}</p>
         <div class="actions">
-          <a class="btn primary" href="/?dest=${encodeURIComponent(city)}&days=${days}">立即生成我的 ${escapeHtml(city)} 行程</a>
+          <a class="btn primary" href="/?dest=${encodeURIComponent(city)}&days=${days}${guide?.theme ? `&theme=${encodeURIComponent(guide.theme)}` : ''}">立即生成我的 ${escapeHtml(city)} 行程</a>
           <a class="btn ghost" href="/">推荐其他目的地</a>
         </div>
       </header>
@@ -361,31 +383,66 @@ function layoutHtml({ title, description, canonical, jsonLd, noindex = false, bo
   <meta property="og:type" content="website">
   <meta property="og:url" content="${escapeHtml(canonical)}">
   ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>` : ''}
+  <script>try{if(localStorage.getItem('xunjing_theme')==='dark')document.documentElement.classList.add('dark');}catch{}</script>
   <script src="/analytics.js" defer></script>
   <style>
-    :root{color-scheme:light;--bg:#f6f3ec;--card:#fffdf9;--ink:#1b2620;--muted:#5b6660;--brand:#096245;--line:#e3dccf}
-    *{box-sizing:border-box} body{margin:0;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
-    .wrap{max-width:1040px;margin:0 auto;padding:28px 18px 64px}
-    .hero{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px;margin-bottom:24px}
-    .back{color:var(--brand);text-decoration:none;font-size:14px;font-weight:600}
-    h1{margin:10px 0 10px;font-size:clamp(24px,4vw,36px);line-height:1.25}
+    :root{--bg:#f3efe7;--card:#fffdf9;--surface:#f7f4ee;--ink:#17221e;--muted:#6a756f;--brand:#096245;--brand-accent:#0f9f6e;--accent:#d97b29;--line:rgba(23,34,30,.11);--shadow:0 10px 28px rgba(23,34,30,.07)}
+    .dark{--bg:#0c1110;--card:#121a18;--surface:#18221f;--ink:#eef6f1;--muted:#98a69f;--brand:#0f9f6e;--brand-accent:#39d698;--accent:#f2a65a;--line:rgba(238,246,241,.12);--shadow:0 12px 32px rgba(0,0,0,.32)}
+    *{box-sizing:border-box} body{margin:0;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.6;-webkit-font-smoothing:antialiased}
+    .topbar{position:sticky;top:0;z-index:40;height:66px;display:flex;align-items:center;justify-content:space-between;padding:0 clamp(16px,4vw,48px);background:color-mix(in srgb,var(--card) 86%,transparent);border-bottom:1px solid var(--line);backdrop-filter:blur(14px)}
+    .brand{display:inline-flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none}
+    .brand-mark{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;color:#fff;background:linear-gradient(135deg,#0f9f6e,#d97b29);font-weight:900}
+    .brand strong,.brand small{display:block;line-height:1.25}
+    .brand small{color:var(--muted);font-size:11px}
+    .top-nav{display:flex;align-items:center;gap:8px}
+    .wrap{max-width:1080px;margin:0 auto;padding:24px 18px 64px}
+    .hero{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:28px;margin-bottom:24px;box-shadow:var(--shadow)}
+    .back{color:var(--brand-accent);text-decoration:none;font-size:14px;font-weight:700}
+    h1{margin:10px 0 10px;font-size:clamp(24px,4vw,36px);line-height:1.22}
     h2{margin:0 0 14px;font-size:20px}
-    .badge{display:inline-block;background:#e6f2ec;color:var(--brand);font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;margin-bottom:8px}
-    .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-    .btn{display:inline-block;padding:10px 18px;border-radius:12px;text-decoration:none;font-size:14px;font-weight:600}
-    .btn.primary{background:var(--brand);color:#fff} .btn.ghost{background:#ece6da;color:var(--ink)}
-    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
-    .card,.day-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
-    .card h2,.card h3{margin:4px 0 8px;font-size:18px} .card a{color:inherit;text-decoration:none}
+    .badge{display:inline-flex;align-self:flex-start;align-items:center;background:color-mix(in srgb,var(--brand) 12%,transparent);color:var(--brand-accent);font-size:12px;font-weight:800;padding:4px 11px;border-radius:999px;margin-bottom:8px}
+    .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:auto;padding-top:14px}
+    .hero .actions{padding-top:4px;margin-top:16px}
+    .btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 16px;border-radius:12px;text-decoration:none;font-size:14px;font-weight:800;transition:filter .15s,border-color .15s,transform .14s}
+    .btn:hover{transform:translateY(-1px)}
+    .btn.primary{background:var(--brand);color:#fff}
+    .btn.primary:hover{filter:brightness(1.08)}
+    .btn.ghost{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+    .btn.ghost:hover{border-color:var(--brand-accent);color:var(--brand-accent)}
+    .section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+    .section-head h2{margin:0}
+    .filter-input{width:min(360px,100%);min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:14px}
+    .filter-input:focus{outline:2px solid color-mix(in srgb,var(--brand-accent) 40%,transparent);border-color:var(--brand-accent)}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
+    .card,.day-card{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:var(--shadow);transition:border-color .16s,transform .16s}
+    .card:hover{border-color:color-mix(in srgb,var(--brand-accent) 45%,var(--line));transform:translateY(-2px)}
+    .card h2,.card h3{margin:4px 0 8px;font-size:18px;line-height:1.35} .card a:not(.btn){color:inherit;text-decoration:none}
+    .card a:not(.btn):hover{color:var(--brand-accent)}
+    .card-desc{margin:0 0 12px;color:var(--muted);font-size:14px}
+    .spot-tags{display:flex;flex-wrap:wrap;gap:6px}
+    .spot-tags span{padding:3px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:700}
     .spots,.muted,.spot-meta,.tip{color:var(--muted);font-size:13px}
     .section{margin-top:26px} .days{display:grid;gap:16px}
     .spot-list{padding-left:20px;margin:0;display:grid;gap:12px}
-    .stay{margin:14px 0 0;padding:10px 12px;background:#f3efe6;border-radius:10px;font-size:14px}
-    .chips{display:flex;flex-wrap:wrap;gap:8px} .chip{background:var(--card);border:1px solid var(--line);padding:6px 12px;border-radius:999px;font-size:13px}
+    .stay{margin:14px 0 0;padding:10px 12px;background:var(--surface);border:1px dashed var(--line);border-radius:12px;font-size:14px}
+    .chips{display:flex;flex-wrap:wrap;gap:8px} .chip{background:var(--card);border:1px solid var(--line);padding:6px 12px;border-radius:999px;font-size:13px;font-weight:700}
+    .hidden{display:none!important}
     footer{margin-top:36px;padding-top:18px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+    footer a{color:var(--brand-accent);text-decoration:none;font-weight:700}
+    @media (max-width:520px){.topbar{height:60px}.brand small{display:none}.btn{min-height:36px;padding:0 12px;font-size:13px}}
   </style>
 </head>
 <body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark">寻</span>
+      <span><strong>寻境</strong><small>智能旅行手账</small></span>
+    </a>
+    <nav class="top-nav" aria-label="攻略导航">
+      <a class="btn ghost" href="/guides">城市攻略</a>
+      <a class="btn primary" href="/">开始规划</a>
+    </nav>
+  </header>
   <main class="wrap">
     ${body}
     <footer>

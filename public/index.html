@@ -11,6 +11,7 @@
   <meta property="og:type" content="website">
   <meta name="theme-color" content="#096245">
   <link rel="manifest" href="/manifest.webmanifest">
+  <script>try{if(localStorage.getItem('xunjing_theme')==='dark')document.documentElement.classList.add('dark');}catch{}</script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/source-view.css">
@@ -40,10 +41,16 @@
       <span><strong>寻境</strong><small>智能旅行手账</small></span>
     </button>
     <nav class="top-actions" aria-label="页面操作">
-      <a class="ghost-btn" href="/guides">城市攻略</a>
-      <button class="ghost-btn" type="button" data-action="history">档案</button>
+      <a class="ghost-btn top-nav-btn" href="/guides">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"/></svg>
+        <span>城市攻略</span>
+      </a>
+      <button class="ghost-btn top-nav-btn" type="button" data-action="history">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        <span>档案</span>
+      </button>
       <div class="account-area" id="accountArea"></div>
-      <button class="icon-btn" type="button" data-action="theme" aria-label="切换深色模式">◐</button>
+      <button class="icon-btn" id="themeToggle" type="button" data-action="theme" aria-label="切换深色模式" aria-pressed="false" title="切换深色模式">◐</button>
     </nav>
   </header>
 
@@ -125,7 +132,10 @@
 
       <p class="cost-note hidden" id="costNote"></p>
       <div class="example-strip" aria-label="示例路线">
+        <span class="example-label">试试热门</span>
         <button type="button" data-example="重庆|3|美食夜景">重庆 3 日夜景美食</button>
+        <button type="button" data-example="成都|3|经典地标+在地体验">成都 3 日茶馆熊猫</button>
+        <button type="button" data-example="杭州|2|自然风光">杭州 2 日西湖漫游</button>
         <button type="button" data-example="北京|2|亲子轻松">北京 2 日亲子</button>
         <button type="button" data-example="上海|1|经典地标+在地体验">上海 1 日城市漫步</button>
       </div>
@@ -150,7 +160,7 @@
             <p class="budget-breakdown hidden" id="budgetBreakdown"></p>
           </div>
           <div class="export-actions" aria-label="分享行程">
-            <button class="chip-btn" type="button" data-action="share" title="分享链接或图片">分享</button>
+            <button class="chip-btn" type="button" data-action="share" title="分享链接、保存长图或导出" disabled>分享 / 导出</button>
           </div>
         </div>
         <div class="status-card" id="statusCard">
@@ -166,13 +176,23 @@
         <div class="quality-notice hidden" id="qualityNotice" role="status"></div>
         <p class="source-notice hidden" id="sourceNotice"></p>
         <div class="day-tabs hidden" id="dayTabs" role="tablist" aria-label="按天查看"></div>
-        <div class="timeline" id="timeline"></div>
+        <div class="timeline" id="timeline">
+          <div class="empty-guide">
+            <p class="empty-guide-title">三步定制可直接出发的路线</p>
+            <ul>
+              <li><b>1. 选城市或让 AI 推荐</b><span>输入目的地和天数，或切到「推荐去哪玩」按季节和预算筛选。</span></li>
+              <li><b>2. 自动补全坐标与交通</b><span>接入高德实时坐标、路线耗时、打车/公交费用及天气预报。</span></li>
+              <li><b>3. 自由微调与导出分享</b><span>支持单站替换、加减景点，还能生成行程长图、日历日程和短链接。</span></li>
+            </ul>
+            <a class="ghost-btn empty-guide-link" href="/guides">先逛逛热门城市攻略 →</a>
+          </div>
+        </div>
       </aside>
 
       <section class="map-panel" aria-label="路线地图">
         <div class="map-toolbar">
           <span id="mapHint">生成后在这里查看每天的路线</span>
-          <button class="ghost-btn" type="button" data-action="optimize-order">按时间排序</button>
+          <button class="ghost-btn" type="button" data-action="optimize-order" disabled>按时间排序</button>
         </div>
         <div id="map"></div>
       </section>
@@ -204,6 +224,12 @@
         <button class="ghost-btn" type="button" data-share="download">保存图片</button>
         <button class="ghost-btn" type="button" data-share="copy-image" hidden>复制图片</button>
         <button class="ghost-btn" type="button" data-share="native" hidden>分享到…</button>
+      </div>
+      <div class="share-extra">
+        <span>更多导出：</span>
+        <button class="chip-btn" type="button" data-action="export-md">复制 Markdown</button>
+        <button class="chip-btn" type="button" data-action="export-ics">导出日历 (.ics)</button>
+        <button class="chip-btn" type="button" data-action="print">打印 / 存 PDF</button>
       </div>
       <p class="share-note" id="shareNote" role="status"></p>
     </div>
@@ -258,7 +284,7 @@
   <dialog id="editDialog">
     <form method="dialog" class="dialog-body">
       <h2 id="editTitle">修改景点</h2>
-      <label class="field"><span>景点名称</span><input id="editInput" autocomplete="off"></label>
+      <label class="field"><span>景点名称</span><input id="editInput" autocomplete="off" placeholder="输入景点或餐厅名称，如：洪崖洞、八大关"></label>
       <menu>
         <button class="ghost-btn" value="cancel">取消</button>
         <button class="primary-btn" id="editConfirm" value="default">确认</button>

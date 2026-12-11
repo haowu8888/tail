@@ -6,6 +6,7 @@
   // 本次打开页面已经请求过的路段，失败的不反复请求
   const requestedLegs = new Set();
   const WEATHER_TTL_MS = 30 * 60_000;
+  const THEME_KEY = 'xunjing_theme';
   const LEG_MODES = { walk: ['🚶', '步行'], transit: ['🚇', '公交'], taxi: ['🚕', '打车'], drive: ['🚗', '自驾'] };
   const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
   const model = TripModel.create(PlannerCore);
@@ -14,6 +15,7 @@
   document.addEventListener('DOMContentLoaded', init);
 
   function init() {
+    syncThemeUI();
     bindEvents();
     Account.init({ api: ApiClient });
     IdeaView.init({ api: ApiClient, onPick: planIdea });
@@ -22,17 +24,23 @@
     prefillFromQuery();
     tools.loadSharedTrip();
     tools.renderHistory();
+    syncTripActions();
   }
 
   function prefillFromQuery() {
     const params = new URLSearchParams(location.search);
     const dest = (params.get('dest') || '').trim();
     const days = Number(params.get('days'));
+    const theme = (params.get('theme') || '').trim();
     if (dest && $('#destInput')) $('#destInput').value = dest;
     if (Number.isInteger(days) && days >= 1 && days <= 7 && $('#daysInput')) {
       $('#daysInput').value = String(days);
       $('#daysInput').dispatchEvent(new Event('change'));
     }
+    if (theme && $('#themeInput') && [...$('#themeInput').options].some(opt => opt.value === theme)) {
+      $('#themeInput').value = theme;
+    }
+    if (dest) pulsePlanner();
   }
 
   function bindEvents() {
@@ -42,6 +50,11 @@
     });
     document.addEventListener('click', handleDocumentClick);
     $('#editDialog').addEventListener('close', handleDialogClose);
+    document.querySelectorAll('dialog').forEach(dialog => {
+      dialog.addEventListener('click', event => {
+        if (event.target === dialog) dialog.close();
+      });
+    });
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') tools.closeHistory();
     });
@@ -181,6 +194,7 @@
     selectDay(state.day);
     renderQuality(trip);
     tools.renderHistory();
+    syncTripActions();
   }
 
   // 费用按当前景点实时估算：增删、替换景点后跟着变
@@ -422,11 +436,33 @@
     $('#daysInput').value = days;
     $('#daysInput').dispatchEvent(new Event('change'));
     $('#themeInput').value = theme;
+    pulsePlanner();
+    setStatus('已填入示例', `已选择「${dest} ${days} 日 · ${theme}」，点击「生成路线」即可开始规划。`);
+  }
+
+  function pulsePlanner() {
+    const panel = $('#plannerForm');
+    if (!panel) return;
+    panel.classList.remove('pulse');
+    void panel.offsetWidth;
+    panel.classList.add('pulse');
   }
 
   function toggleTheme() {
-    document.documentElement.classList.toggle('dark');
+    const isDark = document.documentElement.classList.toggle('dark');
+    try { localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light'); } catch { /* 忽略 */ }
+    syncThemeUI();
     MapView.refreshTheme();
+  }
+
+  function syncThemeUI() {
+    const isDark = document.documentElement.classList.contains('dark');
+    const button = $('#themeToggle');
+    if (!button) return;
+    const label = isDark ? '切换浅色模式' : '切换深色模式';
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-pressed', String(isDark));
+    button.title = label;
   }
 
   function setView(view) {
@@ -495,7 +531,8 @@
 
   function sortCurrentTrip() {
     if (!state.trip) return;
-    acceptTrip(state.trip);
+    acceptTrip(state.trip, { quiet: true });
+    setStatus('已按时间排序', '景点已按当天时段与时间重新排列。');
   }
 
   function registerServiceWorker() {
@@ -515,9 +552,17 @@
 
   function setBusy(isBusy) {
     state.busy = isBusy;
-    document.querySelectorAll('#plannerForm button, [data-example], [data-pick], .spot-actions button, .alt-row button, [data-action="optimize-order"]').forEach(button => { button.disabled = isBusy; });
+    document.querySelectorAll('#plannerForm button, [data-example], [data-pick], .spot-actions button, .alt-row button').forEach(button => { button.disabled = isBusy; });
+    syncTripActions();
     $('#plannerForm').setAttribute('aria-busy', String(isBusy));
     $('#statusCard').classList.toggle('busy', isBusy);
+  }
+
+  function syncTripActions() {
+    const disabled = state.busy || !state.trip;
+    document.querySelectorAll('[data-action="share"], [data-action="optimize-order"]').forEach(button => {
+      button.disabled = disabled;
+    });
   }
 
   function translateError(err) {
