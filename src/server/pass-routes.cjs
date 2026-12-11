@@ -42,10 +42,17 @@ function createPassRoutes({ accounts, pass, config }) {
 }
 
 function publicBase(request, config) {
-    if (config.publicUrl) return config.publicUrl;
     const url = new URL(request.url);
-    const proto = request.headers.get('x-forwarded-proto') || url.protocol.replace(':', '');
-    return `${proto}://${request.headers.get('x-forwarded-host') || request.headers.get('host') || url.host}`;
+    const proto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || url.protocol.replace(':', '');
+    const host = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || request.headers.get('host') || url.host;
+    const reqOrigin = `${proto}://${host}`;
+    const allowed = Array.isArray(config.publicUrls) && config.publicUrls.length
+        ? config.publicUrls
+        : (config.publicUrl ? [config.publicUrl] : []);
+    if (allowed.length) {
+        return allowed.includes(reqOrigin) ? reqOrigin : allowed[0];
+    }
+    return reqOrigin;
 }
 
 // 只跳回本站路径

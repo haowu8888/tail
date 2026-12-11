@@ -196,3 +196,37 @@ test('接通行证：扣费、余额不足、退回、后台调整都走通行�
   const local = app.db.prepare('SELECT type, points, balance_after FROM point_ledger ORDER BY id').all().map(r => [r.type, r.points, r.balance_after]);
   assert.deepEqual(local, [['consume', -2, 1], ['refund', 2, 3], ['adjust', -3, 0]]);
 });
+
+test('接通行证：多域名 PUBLIC_URLS 允许 tail 与 trip 各自以当前域名完成回调，拒绝未知 Host', async () => {
+  const { loadConfig } = require('./src/server/config.cjs');
+  const cfg = loadConfig({
+    PUBLIC_URL: 'https://tail.haowu.fun',
+    PUBLIC_URLS: 'https://tail.haowu.fun, https://trip.haowu.fun/',
+    PASS_URL: PASS,
+    PASS_CLIENT_ID: 'xunjing',
+    PASS_CLIENT_SECRET: 's3cret'
+  });
+  assert.equal(cfg.publicUrl, 'https://tail.haowu.fun');
+  assert.deepEqual(cfg.publicUrls, ['https://tail.haowu.fun', 'https://trip.haowu.fun']);
+
+  const pass = fakePass();
+  const app = createApp({ config: cfg, passFetchImpl: pass.fetch });
+
+  const tailRes = await app.fetch(new Request('http://local.test/auth/login', {
+    headers: { host: 'tail.haowu.fun', 'x-forwarded-proto': 'https' }
+  }));
+  assert.equal(tailRes.status, 302);
+  assert.equal(new URL(tailRes.headers.get('location')).searchParams.get('redirect_uri'), 'https://tail.haowu.fun/auth/callback');
+
+  const tripRes = await app.fetch(new Request('http://local.test/auth/login', {
+    headers: { host: 'trip.haowu.fun', 'x-forwarded-proto': 'https' }
+  }));
+  assert.equal(tripRes.status, 302);
+  assert.equal(new URL(tripRes.headers.get('location')).searchParams.get('redirect_uri'), 'https://trip.haowu.fun/auth/callback');
+
+  const evilRes = await app.fetch(new Request('http://local.test/auth/login', {
+    headers: { host: 'evil.example.com', 'x-forwarded-proto': 'https' }
+  }));
+  assert.equal(evilRes.status, 302);
+  assert.equal(new URL(evilRes.headers.get('location')).searchParams.get('redirect_uri'), 'https://tail.haowu.fun/auth/callback');
+});

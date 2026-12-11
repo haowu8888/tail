@@ -21,7 +21,8 @@ stages:
           BRANCH: main
           NODE_IMAGE: node:24-alpine
           XUNJING_PORT: "14174"
-          XUNJING_PUBLIC_URL: https://trip.haowu.fun
+          XUNJING_PUBLIC_URL: https://tail.haowu.fun
+          XUNJING_PUBLIC_URLS: https://tail.haowu.fun,https://trip.haowu.fun
           PASS_URL: https://pass.haowu.fun
           PASS_CLIENT_ID: xunjing
         steps:
@@ -95,9 +96,13 @@ stages:
                     DATA_DIR: /app/data
                     TRUST_PROXY: "1"
                     PUBLIC_URL: ${XUNJING_PUBLIC_URL}
+                    PUBLIC_URLS: ${XUNJING_PUBLIC_URLS}
                     PASS_URL: ${PASS_URL}
                     PASS_CLIENT_ID: ${PASS_CLIENT_ID}
                     PASS_CLIENT_SECRET: ${PASS_CLIENT_SECRET}
+                    ANALYTICS_SCRIPT_URL: ${XUNJING_ANALYTICS_SCRIPT_URL:-}
+                    ANALYTICS_WEBSITE_ID: ${XUNJING_ANALYTICS_WEBSITE_ID:-}
+                    BAIDU_TONGJI_ID: ${XUNJING_BAIDU_TONGJI_ID:-}
                   ports:
                     - "127.0.0.1:${XUNJING_PORT}:4174"
                   volumes:
@@ -105,8 +110,8 @@ stages:
               YAML
               umask 077
               [ -n "${XUNJING_PASS_SECRET:-}" ] || { echo "请在部署环境「腾讯云」里设置机密 XUNJING_PASS_SECRET（通行证后台 → 应用 → xunjing 的密钥）"; exit 1; }
-              printf 'IMAGE=%s\nXUNJING_PORT=%s\nXUNJING_PUBLIC_URL=%s\nPASS_URL=%s\nPASS_CLIENT_ID=%s\nPASS_CLIENT_SECRET=%s\n' \
-                "$IMAGE" "$XUNJING_PORT" "$XUNJING_PUBLIC_URL" "$PASS_URL" "$PASS_CLIENT_ID" "$XUNJING_PASS_SECRET" > .env
+              printf 'IMAGE=%s\nXUNJING_PORT=%s\nXUNJING_PUBLIC_URL=%s\nXUNJING_PUBLIC_URLS=%s\nPASS_URL=%s\nPASS_CLIENT_ID=%s\nPASS_CLIENT_SECRET=%s\nXUNJING_ANALYTICS_SCRIPT_URL=%s\nXUNJING_ANALYTICS_WEBSITE_ID=%s\nXUNJING_BAIDU_TONGJI_ID=%s\n' \
+                "$IMAGE" "$XUNJING_PORT" "$XUNJING_PUBLIC_URL" "$XUNJING_PUBLIC_URLS" "$PASS_URL" "$PASS_CLIENT_ID" "$XUNJING_PASS_SECRET" "${XUNJING_ANALYTICS_SCRIPT_URL:-}" "${XUNJING_ANALYTICS_WEBSITE_ID:-}" "${XUNJING_BAIDU_TONGJI_ID:-}" > .env
               echo "发布 $IMAGE → $XUNJING_PUBLIC_URL（127.0.0.1:$XUNJING_PORT）"
               docker compose -p xunjing up -d --remove-orphans
           - name: 健康检查

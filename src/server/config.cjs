@@ -16,8 +16,9 @@ function loadConfig(env = process.env) {
         databasePath: merged.DATABASE_PATH,
         // 反向代理后面部署时设为 1，按 X-Real-IP / X-Forwarded-For 识别客户端 IP
         trustProxy: ['1', 'true'].includes(String(merged.TRUST_PROXY || '').toLowerCase()),
-        // Haowu 通行证：三项都配了就改用通行证登录和余额；PUBLIC_URL 拼单点登录回调地址
-        publicUrl: String(merged.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
+        // Haowu 通行证：三项都配了就改用通行证登录和余额；PUBLIC_URL / PUBLIC_URLS 拼单点登录回调地址（逗号分隔可同时允许多个域名）
+        publicUrl: parseOrigins(merged.PUBLIC_URL)[0] || '',
+        publicUrls: parseOrigins(merged.PUBLIC_URL, merged.PUBLIC_URLS),
         passUrl: String(merged.PASS_URL || '').trim(),
         passClientId: String(merged.PASS_CLIENT_ID || '').trim(),
         passClientSecret: String(merged.PASS_CLIENT_SECRET || '').trim(),
@@ -41,6 +42,17 @@ function loadConfig(env = process.env) {
         analyticsWebsiteId: String(merged.ANALYTICS_WEBSITE_ID || '').trim(),
         baiduTongjiId: String(merged.BAIDU_TONGJI_ID || '').trim()
     };
+}
+
+function parseOrigins(...values) {
+    const origins = [];
+    for (const raw of values) {
+        for (const item of String(raw || '').split(',')) {
+            const cleaned = item.trim().replace(/\/+$/, '');
+            if (cleaned && !origins.includes(cleaned)) origins.push(cleaned);
+        }
+    }
+    return origins;
 }
 
 function readEnvFile() {
