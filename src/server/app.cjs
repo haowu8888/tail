@@ -12,6 +12,7 @@ const { createProvider } = require('./provider.cjs');
 const { createModelLister } = require('./model-list.cjs');
 const { createSpotTips, createTripGuide } = require('./spot-tips.cjs');
 const { createAmapClient } = require('./amap-client.cjs');
+const { createGeocode } = require('./geocode.cjs');
 const { createLegPlanner } = require('./travel-legs.cjs');
 const { createWeather } = require('./weather.cjs');
 const { createShareStore } = require('./share-store.cjs');
@@ -35,6 +36,10 @@ const DEFAULT_PUBLIC_DIR = path.join(ROOT, 'public');
 const DEFAULT_DATA_DIR = path.join(ROOT, 'data');
 const MAX_LEG_PAIRS = 40;
 const MAX_DAYS = 7;
+const MAX_NEARBY_DAYS = 3;
+const DEFAULT_RADIUS_KM = 15;
+const MIN_RADIUS_KM = 1;
+const MAX_RADIUS_KM = 100;
 const MAX_PREFERENCE_LENGTH = 40;
 const MAX_WISH_LENGTH = 100;
 const MAX_IDEA_EXCLUDE = 30;
@@ -62,10 +67,11 @@ function createApp(options = {}) {
     });
     const fetchImpl = options.fetchImpl || globalThis.fetch;
     const amap = createAmapClient(config, fetchImpl);
+    const geocode = createGeocode({ amap });
     const sourceEnricher = createSourceEnricher(config, fetchImpl, amap);
     const legPlanner = createLegPlanner({ amap });
     const weather = createWeather({ amap });
-    const buildTrip = createSharedPlans(createPlanService({ config, provider, sourceEnricher, tripGuide: createTripGuide({ provider }), legPlanner, weather }));
+    const buildTrip = createSharedPlans(createPlanService({ config, provider, sourceEnricher, tripGuide: createTripGuide({ provider }), legPlanner, weather, geocode }));
     const lookupSpot = createSpotLookup({ provider, sourceEnricher });
     const suggestIdeas = createDestinationIdeas({ provider, amap, weather, now: options.now });
     const shares = createShareStore({ dir: config.dataDir ? path.join(config.dataDir, 'shares') : path.join(DEFAULT_DATA_DIR, 'shares') });
@@ -85,7 +91,7 @@ function createApp(options = {}) {
     const adminRoutes = createAdminRoutes({ db, accounts, settings, provider, listModels });
     const passRoutes = createPassRoutes({ accounts, pass, config });
     const seoRoutes = createSeoRoutes({ config, shares });
-    const services = { db, provider, buildTrip, buildTips, lookupSpot, suggestIdeas, legPlanner, weather, shares, settings, accounts, accountRoutes, adminRoutes, passRoutes, seoRoutes, pass };
+    const services = { db, provider, buildTrip, buildTips, lookupSpot, suggestIdeas, legPlanner, weather, geocode, shares, settings, accounts, accountRoutes, adminRoutes, passRoutes, seoRoutes, pass };
     const fetch = (request, context = {}) => routeRequest({ request, context, config, services, publicDir, enforceRateLimit });
     function listen(port, callback) {
         return createHttpServer(fetch).listen(port, callback);
@@ -147,6 +153,13 @@ async function routeRequest({ request, context, config, services, publicDir, enf
             });
             return json({ legs });
         }
+        if (pathname === '/api/geocode/reverse' && request.method === 'POST') {
+            enforceRateLimit(request, context, user);
+            const raw = await readJSON(request);
+            const amapKey = requireAmapKey(settings);
+            const { lat, lng, coordType } = validateReverseGeocodeInput(raw);
+            return json({ location: await services.geocode.reverse({ lat, lng, coordType, amapKey, signal: request.signal }) });
+        }
         if (pathname === '/api/weather' && request.method === 'POST') {
             enforceRateLimit(request, context, user);
             const raw = await readJSON(request);
@@ -165,7 +178,8 @@ async function routeRequest({ request, context, config, services, publicDir, enf
         if (isPlan && request.method === 'POST') {
             enforceRateLimit(request, context, user);
             const input = { ...validatePlanInput(await readJSON(request)), ...server };
-            const charge = await accounts.charge(user, 'plan', `${input.dest} ${input.days} 天`, input.days);
+            const chargeLabel = input.origin ? `附近·${input.origin.name} ${input.days} 天` : `${input.dest} ${input.days} 天`;
+            const charge = await accounts.charge(user, 'plan', chargeLabel, input.days);
             const charged = (value, options) => refundOnFailure({ accounts, charge, signal: options.signal, run: () => buildTrip(value, options) });
             if (pathname.endsWith('/stream')) return createPlanStream({ input, buildTrip: charged, signal: request.signal });
             const trip = await charged(input, { signal: request.signal });
@@ -248,14 +262,17 @@ async function readJSON(request) {
 }
 
 function validatePlanInput(raw) {
-    const dest = String(raw?.dest || '').trim();
+    const origin = validateOriginInput(raw?.origin);
+    const dest = String(raw?.dest || '').trim() || origin?.city || origin?.name || '';
     const days = Number(raw?.days);
-    if (!dest) throw badRequest('目的地不能为空');
-    if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) throw badRequest(`天数必须是 1 到 ${MAX_DAYS} 的整数`);
+    const maxDays = origin ? MAX_NEARBY_DAYS : MAX_DAYS;
+    if (!dest) throw badRequest(origin ? '请先定位当前位置或手动输入所在位置' : '目的地不能为空');
+    if (!Number.isInteger(days) || days < 1 || days > maxDays) throw badRequest(`天数必须是 1 到 ${maxDays} 的整数`);
     const startDate = validateDate(raw?.startDate);
     return {
         dest,
         days,
+        ...(origin ? { origin } : {}),
         ...(startDate ? { startDate } : {}),
         preferences: {
             pace: clean(raw?.preferences?.pace, '标准'),
@@ -264,6 +281,44 @@ function validatePlanInput(raw) {
             transport: clean(raw?.preferences?.transport, '公共交通优先')
         }
     };
+}
+
+function validateOriginInput(raw) {
+    if (raw === undefined || raw === null) return null;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw badRequest('当前位置参数格式不对');
+    const hasLat = raw.lat !== undefined && raw.lat !== null && raw.lat !== '';
+    const hasLng = raw.lng !== undefined && raw.lng !== null && raw.lng !== '';
+    if (hasLat !== hasLng) throw badRequest('经纬度必须同时提供');
+    const coords = hasLat ? { lat: Number(raw.lat), lng: Number(raw.lng) } : null;
+    if (coords && !PlannerCore.isValidCoordinate(coords)) throw badRequest('当前位置坐标无效');
+    const radius = raw.radiusKm === undefined || raw.radiusKm === null || raw.radiusKm === '' ? DEFAULT_RADIUS_KM : Number(raw.radiusKm);
+    if (!Number.isFinite(radius) || radius < MIN_RADIUS_KM || radius > MAX_RADIUS_KM) {
+        throw badRequest(`游玩范围必须在 ${MIN_RADIUS_KM} 到 ${MAX_RADIUS_KM} 公里之间`);
+    }
+    const name = String(raw.name || '').trim().slice(0, 80);
+    const address = String(raw.address || '').trim().slice(0, 120);
+    const city = clean(raw.city, '');
+    const district = clean(raw.district, '');
+    const adcode = /^\d{6}$/.test(String(raw.adcode || '')) ? String(raw.adcode) : '';
+    if (!name && !city && !address && !coords) throw badRequest('请先定位当前位置或手动输入所在位置');
+    const coordType = raw.coordType === 'gcj02' ? 'gcj02' : 'wgs84';
+    return {
+        name: name || district || city || PlannerCore.ORIGIN_NAME,
+        ...(address ? { address } : {}),
+        ...(city ? { city } : {}),
+        ...(district ? { district } : {}),
+        ...(adcode ? { adcode } : {}),
+        ...(coords ? { ...coords, coordType } : {}),
+        radiusKm: Math.round(radius)
+    };
+}
+
+function validateReverseGeocodeInput(raw) {
+    const lat = Number(raw?.lat);
+    const lng = Number(raw?.lng);
+    if (!PlannerCore.isValidCoordinate({ lat, lng })) throw badRequest('定位坐标无效');
+    const coordType = raw?.coordType === 'gcj02' ? 'gcj02' : 'wgs84';
+    return { lat, lng, coordType };
 }
 
 // 出发日期可选，格式 YYYY-MM-DD

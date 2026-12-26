@@ -18,7 +18,8 @@
     syncThemeUI();
     bindEvents();
     Account.init({ api: ApiClient });
-    IdeaView.init({ api: ApiClient, onPick: planIdea });
+    IdeaView.init({ api: ApiClient, onPick: planIdea, onModeChange: setMode });
+    NearbyView.init({ api: ApiClient, onPlan: planNearby });
     MapView.init('map', { onFocus: setActiveCard });
     registerServiceWorker();
     prefillFromQuery();
@@ -48,6 +49,9 @@
       event.preventDefault();
       generatePlan();
     });
+    document.querySelectorAll('[data-mode]').forEach(button => {
+      button.addEventListener('click', () => setMode(button.dataset.mode));
+    });
     document.addEventListener('click', handleDocumentClick);
     $('#editDialog').addEventListener('close', handleDialogClose);
     document.querySelectorAll('dialog').forEach(dialog => {
@@ -65,20 +69,41 @@
     });
   }
 
-  async function generatePlan() {
-    const input = readPlannerInput();
-    if (!input.dest) {
+  function setMode(mode) {
+    const isPlan = mode === 'plan';
+    const isNearby = mode === 'nearby';
+    const isIdeas = mode === 'ideas';
+    document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.mode === mode)));
+    $('#plannerForm').classList.toggle('hidden', !isPlan);
+    $('.example-strip').classList.toggle('hidden', !isPlan);
+    NearbyView.setVisible(isNearby);
+    IdeaView.setVisible(isIdeas);
+    if (isPlan) $('#destInput').focus();
+    window.dispatchEvent(new CustomEvent('xunjing:mode', { detail: { mode } }));
+  }
+
+  function planNearby(nearby) {
+    const base = readPlannerInput();
+    generatePlan({ ...base, dest: nearby.dest, days: nearby.days, origin: nearby.origin }, { button: $('#nearbyForm .primary-btn') });
+  }
+
+  async function generatePlan(overrideInput = null, options = {}) {
+    const input = overrideInput || readPlannerInput();
+    if (!input.dest && !input.origin) {
       setStatus('缺少目的地', '先告诉我你想去哪，别让 AI 原地转圈。', true);
       return;
     }
     if (!Account.ensure('登录后才能生成行程，第一次用请先注册。')) return;
     setBusy(true);
-    const stopLoading = Loading.start($('#plannerForm .primary-btn'), '生成中…');
+    const stopLoading = Loading.start(options.button || $('#plannerForm .primary-btn'), '生成中…');
     $('#planProgress').classList.remove('hidden');
     state.draftShown = false;
     $('#steps').classList.remove('hidden');
     markSteps([]);
-    setStatus('正在规划', `准备生成 ${input.dest} ${input.days} 天完整行程，模型一般要 20～60 秒。`);
+    const startMessage = input.origin
+      ? `准备以「${input.origin.name}」为起点规划周边 ${input.origin.radiusKm || 15} 公里 ${input.days} 天微旅行，模型一般要 20～60 秒。`
+      : `准备生成 ${input.dest} ${input.days} 天完整行程，模型一般要 20～60 秒。`;
+    setStatus('正在规划', startMessage);
     try {
       markSteps(['plan']);
       await ApiClient.streamPlan(input, { progress: handleProgress, result: event => acceptTrip(event.trip) });
@@ -138,7 +163,7 @@
   // 增删、替换景点后缺的路段用高德补算
   async function refreshLegs(trip) {
     if (!ApiClient.hasAmapKey()) return;
-    const pairs = PlannerCore.travelPairs(trip.spots).filter(pair => !trip.legs?.[pair.key] && !requestedLegs.has(pair.key));
+    const pairs = PlannerCore.travelPairs(trip.spots, trip.origin).filter(pair => !trip.legs?.[pair.key] && !requestedLegs.has(pair.key));
     if (!pairs.length) return;
     pairs.forEach(pair => requestedLegs.add(pair.key));
     try {
@@ -211,11 +236,15 @@
   function listDays(trip) {
     const names = Array.from({ length: trip.days }, (_, index) => `第${index + 1}天`);
     trip.spots.forEach(spot => { if (!names.includes(spot.day)) names.push(spot.day); });
-    const pairs = PlannerCore.travelPairs(trip.spots);
+    const origin = PlannerCore.normalizeOrigin(trip.origin);
+    const pairs = PlannerCore.travelPairs(trip.spots, origin);
     return names.map(name => {
       const entries = trip.spots.map((spot, index) => ({ spot, index })).filter(entry => entry.spot.day === name);
       const located = entries.map(entry => entry.spot).filter(PlannerCore.isValidCoordinate);
-      const km = located.length > 1 ? PlannerCore.buildRouteSummary(located).totalKm : 0;
+      const routePoints = name === '第1天' && origin && PlannerCore.isValidCoordinate(origin) && located.length
+        ? [{ ...located[0], name: PlannerCore.ORIGIN_NAME, lat: origin.lat, lng: origin.lng }, ...located]
+        : located;
+      const km = routePoints.length > 1 ? PlannerCore.buildRouteSummary(routePoints).totalKm : 0;
       const dayPairs = pairs.filter(pair => pair.day === name);
       const legs = dayPairs.map(pair => trip.legs?.[pair.key]).filter(Boolean);
       const minutes = legs.length === dayPairs.length && legs.length ? legs.reduce((sum, leg) => sum + (leg.minutes || 0), 0) : null;
@@ -265,6 +294,13 @@
     heading.innerHTML = `<strong>${escapeHTML(day.name)}${forecast.date ? `<small>${escapeHTML(forecast.date)}</small>` : ''}</strong><span>${day.entries.length} 站 · ${escapeHTML(describeDay(day))}</span>`;
     const nodes = [heading];
     if (forecast.weather) nodes.push(renderWeather(day.name, forecast));
+    const origin = day.name === '第1天' ? PlannerCore.normalizeOrigin(state.trip.origin) : null;
+    if (origin && day.entries.length) {
+      nodes.push(renderOriginCard(origin));
+      if (PlannerCore.isValidCoordinate(origin)) {
+        nodes.push(renderLeg({ name: PlannerCore.ORIGIN_NAME, lat: origin.lat, lng: origin.lng }, day.entries[0].spot));
+      }
+    }
     day.entries.forEach(({ spot, index }, order) => {
       if (order) nodes.push(renderLeg(day.entries[order - 1].spot, spot));
       nodes.push(renderSpotCard(spot, index, order + 1));
@@ -272,6 +308,28 @@
     const stay = PlannerCore.normalizeStays(state.trip.stays).find(item => item.day === day.name);
     if (stay && day.entries.length) nodes.push(renderStay(stay));
     return nodes;
+  }
+
+  function renderOriginCard(origin) {
+    const card = document.createElement('article');
+    card.className = 'origin-card';
+    card.dataset.day = '第1天';
+    card.style.setProperty('--day-color', MapView.dayColor('第1天'));
+    const hasCoords = PlannerCore.isValidCoordinate(origin);
+    const meta = [origin.radiusKm ? `周边 ${origin.radiusKm} km` : '', origin.address && origin.address !== origin.name ? origin.address : ''].filter(Boolean).join(' · ');
+    card.innerHTML = `
+      <div class="spot-rail"><span class="origin-num" aria-hidden="true">起</span></div>
+      <div class="origin-body">
+        <div class="origin-head">
+          <div>
+            <span class="origin-label">从当前位置出发</span>
+            <strong>${escapeHTML(origin.name)}</strong>
+            ${meta ? `<small>${escapeHTML(meta)}</small>` : ''}
+          </div>
+          ${hasCoords ? '<button class="chip-btn" type="button" data-action="focus-origin">定位起点</button>' : ''}
+        </div>
+      </div>`;
+    return card;
   }
 
   // 出发日期 + 第几天 → “12月1日 周一”，再对上高德天气预报
@@ -333,7 +391,7 @@
     document.querySelectorAll('#dayTabs button').forEach(button => button.setAttribute('aria-selected', String(button.dataset.day === day)));
     document.querySelectorAll('#timeline [data-day]').forEach(node => { node.hidden = day !== 'all' && node.dataset.day !== day; });
     if (!state.trip) return;
-    MapView.draw(state.trip.spots, day, state.trip.legs);
+    MapView.draw(state.trip.spots, day, state.trip.legs, state.trip.origin);
     const days = listDays(state.trip);
     const selected = days.find(item => item.name === day);
     $('#mapHint').textContent = selected
@@ -418,6 +476,7 @@
         });
       },
       focus: () => focusSpot(index),
+      'focus-origin': focusOrigin,
       edit: () => openEdit('edit', index),
       add: () => openEdit('add', index),
       delete: () => deleteSpot(index),
@@ -479,6 +538,11 @@
     if (isCompactLayout()) setView('map');
     setActiveCard(index);
     MapView.focus(index);
+  }
+
+  function focusOrigin() {
+    if (isCompactLayout()) setView('map');
+    MapView.focusOrigin();
   }
 
   function setActiveCard(index) {
@@ -553,6 +617,7 @@
   function setBusy(isBusy) {
     state.busy = isBusy;
     document.querySelectorAll('#plannerForm button, [data-example], [data-pick], .spot-actions button, .alt-row button').forEach(button => { button.disabled = isBusy; });
+    NearbyView.setBusy(isBusy);
     syncTripActions();
     $('#plannerForm').setAttribute('aria-busy', String(isBusy));
     $('#statusCard').classList.toggle('busy', isBusy);

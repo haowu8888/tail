@@ -13,6 +13,8 @@ button:disabled { cursor: not-allowed; opacity: 0.52; transform: none !important
 
 @media (max-width: 900px) {
   .planner-panel, .preference-grid, .workspace { grid-template-columns: 1fr; }
+  .nearby-panel { grid-template-columns: 1fr 1fr; }
+  .nearby-panel .field-location, .nearby-panel .primary-btn { grid-column: 1 / -1; }
   .ideas-panel { grid-template-columns: 1fr 1fr; }
   .ideas-panel .field:first-child, .ideas-panel .field:nth-child(4), .ideas-panel .primary-btn { grid-column: 1 / -1; }
   .preference-grid { grid-template-columns: repeat(2, 1fr); }
@@ -52,7 +54,8 @@ button:disabled { cursor: not-allowed; opacity: 0.52; transform: none !important
   .hero { padding: 96px 14px 28px; }
   .planner-panel { border-radius: 20px; }
   .preference-grid select, .preference-grid input { padding: 0 10px; font-size: 14px; }
-  .mode-switch { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .mode-switch { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+  .mode-switch button { padding: 0 8px; font-size: 13px; }
   .idea-grid { grid-template-columns: 1fr; }
   .itinerary-panel { padding: 16px 14px 20px; }
   .day-tabs { margin-inline: -14px; padding-inline: 14px; }

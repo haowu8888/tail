@@ -9,8 +9,8 @@
       const days = readDays(trip, core);
       const spots = core.sortItinerary(nextSpots ?? trip.spots);
       const { isComplete, missingSlots } = core.validateItinerary(spots, days);
-      // 只保留当前相邻景点之间的路线，删改景点后旧路段丢掉
-      const legs = Object.fromEntries(core.travelPairs(spots).filter(pair => trip.legs?.[pair.key]).map(pair => [pair.key, trip.legs[pair.key]]));
+      // 只保留当前相邻景点之间的路线（含起点到首站），删改景点后旧路段丢掉
+      const legs = Object.fromEntries(core.travelPairs(spots, trip.origin).filter(pair => trip.legs?.[pair.key]).map(pair => [pair.key, trip.legs[pair.key]]));
       return {
         ...trip,
         legs,

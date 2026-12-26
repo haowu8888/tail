@@ -69,6 +69,8 @@
     $('#authForm').addEventListener('submit', submitAuth);
     $('#passwordForm').addEventListener('submit', submitPassword);
     $('#daysInput')?.addEventListener('change', renderPricing);
+    $('#nearbyDaysInput')?.addEventListener('change', renderPricing);
+    root.addEventListener('xunjing:mode', renderPricing);
   }
 
   function render() {
@@ -83,12 +85,14 @@
     renderPricing();
   }
 
-  // 首屏提示每项操作要多少积分；生成行程按当前选的天数算
+  // 首屏提示每项操作要多少积分；生成行程按当前模式选的天数算
   function renderPricing() {
     const note = $('#costNote');
     const pricing = state.config?.pricing;
     if (!note || !pricing) return;
-    const days = Number($('#daysInput')?.value) || 1;
+    const mode = document.querySelector('[data-mode][aria-selected="true"]')?.dataset.mode || 'plan';
+    const daysEl = mode === 'nearby' ? $('#nearbyDaysInput') : $('#daysInput');
+    const days = Number(daysEl?.value) || 1;
     const parts = Object.entries(PRICE_LABELS).filter(([key]) => pricing[key] > 0)
       .map(([key, label]) => key === 'plan' ? `生成 ${days} 天行程 ${pricing.plan * days} 积分` : `${label} ${pricing[key]} 积分`);
     const welcome = !state.user && !passMode() && state.config.welcome > 0 ? `注册送 ${state.config.welcome} 积分` : '';

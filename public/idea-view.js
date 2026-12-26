@@ -6,13 +6,14 @@
   const state = { ideas: [], shown: [], busy: false, input: null };
   let api;
   let onPick = () => {};
+  let onModeChange = () => {};
 
   // 首页“推荐去哪玩”：和“我有目的地”共用节奏、预算、主题、交通和出发日期
   function init(options) {
     api = options.api;
     onPick = options.onPick;
+    onModeChange = options.onModeChange || onModeChange;
     try { $('#originInput').value = localStorage.getItem(ORIGIN_KEY) || ''; } catch { /* 无痕模式读不到本地存储 */ }
-    document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => setMode(button.dataset.mode)));
     $('#ideasForm').addEventListener('submit', event => {
       event.preventDefault();
       suggest(false);
@@ -21,20 +22,16 @@
     $('#ideaGrid').addEventListener('click', event => {
       const button = event.target.closest('[data-pick]');
       if (!button) return;
-      setMode('plan');
+      onModeChange('plan');
       onPick(state.ideas[Number(button.dataset.pick)]);
     });
   }
 
-  function setMode(mode) {
-    const ideas = mode === 'ideas';
-    if (ideas) $('#ideaDaysInput').value = $('#daysInput').value;
-    document.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.mode === mode)));
-    $('#plannerForm').classList.toggle('hidden', ideas);
-    $('.example-strip').classList.toggle('hidden', ideas);
-    $('#ideasForm').classList.toggle('hidden', !ideas);
-    $('#ideaResults').classList.toggle('hidden', !ideas || (!state.ideas.length && !state.busy && !$('#ideaStatus').textContent));
-    (ideas ? $('#originInput') : $('#destInput')).focus();
+  function setVisible(visible) {
+    if (visible) $('#ideaDaysInput').value = $('#daysInput').value;
+    $('#ideasForm').classList.toggle('hidden', !visible);
+    $('#ideaResults').classList.toggle('hidden', !visible || (!state.ideas.length && !state.busy && !$('#ideaStatus').textContent));
+    if (visible) $('#originInput').focus();
   }
 
   // more：换一批，排除已经推荐过的目的地
@@ -151,5 +148,5 @@
 
   function escapeHTML(value) { return String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])); }
 
-  root.IdeaView = { init };
+  root.IdeaView = { init, setVisible };
 })(window);

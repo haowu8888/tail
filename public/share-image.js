@@ -25,11 +25,17 @@
     const located = trip.spots.filter(root.PlannerCore.isValidCoordinate);
     const mapHeight = located.length ? MAP_HEIGHT + 40 : 0;
     const stays = root.PlannerCore.normalizeStays(trip.stays);
+    const tripOrigin = root.PlannerCore.normalizeOrigin(trip.origin);
+    const hasOriginPoint = Boolean(tripOrigin && root.PlannerCore.isValidCoordinate(tripOrigin));
     days.forEach(day => {
       day.stay = stays.find(stay => stay.day === day.name) || null;
-      day.legs = day.spots.map((spot, index) => index ? legBetween(trip, day.spots[index - 1], spot) : null);
-      const known = day.legs.slice(1);
-      day.minutes = known.length && known.every(Boolean) ? known.reduce((sum, leg) => sum + (leg.minutes || 0), 0) : null;
+      day.legs = day.spots.map((spot, index) => {
+        if (index) return legBetween(trip, day.spots[index - 1], spot);
+        if (day.name === '第1天' && hasOriginPoint) return trip.legs?.[root.PlannerCore.originLegKey(spot)] || null;
+        return null;
+      });
+      const expectedLegs = day.name === '第1天' && hasOriginPoint ? day.legs : day.legs.slice(1);
+      day.minutes = expectedLegs.length && expectedLegs.every(Boolean) ? expectedLegs.reduce((sum, leg) => sum + (leg.minutes || 0), 0) : null;
       day.forecast = options.weather ? options.weather(day.name) : {};
     });
     const height = 372 + mapHeight + days.reduce((sum, day) => sum + dayHead + day.spots.length * rowHeight + (day.stay ? STAY_HEIGHT : 0) + 64, 0) + (budget ? 130 : 0) + 110;
@@ -69,7 +75,7 @@
 
     let y = 372;
     if (located.length) {
-      await drawRouteMap(ctx, days, { x: PAD - 16, y: y - 20, w: WIDTH - (PAD - 16) * 2, h: MAP_HEIGHT }, options.dayColor);
+      await drawRouteMap(ctx, days, { x: PAD - 16, y: y - 20, w: WIDTH - (PAD - 16) * 2, h: MAP_HEIGHT }, options.dayColor, hasOriginPoint ? tripOrigin : null);
       y += mapHeight;
     }
 
@@ -174,8 +180,11 @@
     return canvas;
   }
 
-  async function drawRouteMap(ctx, days, box, dayColor) {
-    const points = days.flatMap(day => [...day.spots.filter(root.PlannerCore.isValidCoordinate), ...day.legs.flatMap(leg => (leg?.path || []).map(([lat, lng]) => ({ lat, lng })))]);
+  async function drawRouteMap(ctx, days, box, dayColor, startPoint = null) {
+    const points = [
+      ...(startPoint ? [startPoint] : []),
+      ...days.flatMap(day => [...day.spots.filter(root.PlannerCore.isValidCoordinate), ...day.legs.flatMap(leg => (leg?.path || []).map(([lat, lng]) => ({ lat, lng })))])
+    ];
     const zoom = fitZoom(points, box.w, box.h);
     const projected = points.map(spot => project(spot, zoom));
     const xs = projected.map(point => point.x);
@@ -196,7 +205,13 @@
       const stops = valid.map(toCanvas);
       // 有高德路线的路段沿真实道路画，没有的画直线
       const route = valid.flatMap((spot, index) => {
-        if (!index) return [spot];
+        if (!index) {
+          if (day.name === '第1天' && startPoint) {
+            const firstLeg = day.legs[day.spots.indexOf(spot)];
+            return [startPoint, ...(firstLeg?.path || []).map(([lat, lng]) => ({ lat, lng })), spot];
+          }
+          return [spot];
+        }
         const leg = day.legs[day.spots.indexOf(spot)];
         return [...(leg?.path || []).map(([lat, lng]) => ({ lat, lng })), spot];
       }).map(toCanvas);
@@ -226,6 +241,22 @@
         ctx.textAlign = 'left';
       });
     });
+    if (startPoint) {
+      const point = toCanvas(startPoint);
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 23, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = COLORS.accent;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = `800 20px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('起', point.x, point.y + 7);
+      ctx.textAlign = 'left';
+    }
     // 图例：每天的颜色
     let x = box.x + 20;
     ctx.font = `700 22px ${FONT}`;

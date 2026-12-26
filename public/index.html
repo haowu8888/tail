@@ -32,6 +32,7 @@
   <script src="/share-image.js" defer></script>
   <script src="/account.js" defer></script>
   <script src="/idea-view.js" defer></script>
+  <script src="/nearby-view.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -67,6 +68,7 @@
 
       <div class="mode-switch" role="tablist" aria-label="规划方式">
         <button type="button" role="tab" data-mode="plan" aria-selected="true">我有目的地</button>
+        <button type="button" role="tab" data-mode="nearby" aria-selected="false">📍 附近微旅行</button>
         <button type="button" role="tab" data-mode="ideas" aria-selected="false">✨ 推荐去哪玩</button>
       </div>
       <form class="planner-panel" id="plannerForm">
@@ -88,6 +90,33 @@
         </label>
         <button class="primary-btn" type="submit">生成路线</button>
       </form>
+      <form class="planner-panel nearby-panel hidden" id="nearbyForm">
+        <div class="field field-location">
+          <div class="field-head">
+            <label for="nearbyLocationInput">当前位置</label>
+            <button class="locate-btn" id="locateBtn" type="button">📍 自动定位</button>
+          </div>
+          <input id="nearbyLocationInput" name="location" autocomplete="off" maxlength="80" placeholder="点“自动定位”，或手动输入如：西湖区文三路">
+        </div>
+        <label class="field">
+          <span>游玩范围</span>
+          <select id="nearbyRadiusInput" name="radius">
+            <option value="5">5 公里内</option>
+            <option value="15" selected>15 公里内</option>
+            <option value="50">50 公里内</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>天数</span>
+          <select id="nearbyDaysInput" name="days">
+            <option value="1" selected>1 天</option>
+            <option value="2">2 天</option>
+            <option value="3">3 天</option>
+          </select>
+        </label>
+        <button class="primary-btn" type="submit">规划附近路线</button>
+      </form>
+      <p class="nearby-hint hidden" id="nearbyHint" role="status" aria-live="polite"></p>
       <p class="hero-progress hidden" id="planProgress" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="planProgressText"></span></p>
       <form class="planner-panel ideas-panel hidden" id="ideasForm">
         <label class="field">

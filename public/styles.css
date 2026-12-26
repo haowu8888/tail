@@ -301,7 +301,45 @@ input, select {
 .mode-switch { display: inline-flex; gap: 4px; margin-top: 28px; padding: 4px; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 999px; background: rgba(0, 0, 0, 0.3); backdrop-filter: blur(12px); }
 .mode-switch button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; color: rgba(255, 255, 255, 0.8); background: transparent; font-weight: 900; }
 .mode-switch [aria-selected="true"] { color: var(--ink); background: var(--panel-solid); }
-.mode-switch + .planner-panel, .mode-switch ~ .ideas-panel { margin-top: 12px; }
+.mode-switch + .planner-panel, .mode-switch ~ .nearby-panel, .mode-switch ~ .ideas-panel { margin-top: 12px; }
+.nearby-panel { grid-template-columns: minmax(220px, 1.5fr) 140px 110px 170px; }
+.nearby-panel input::placeholder { color: var(--muted); font-weight: 700; opacity: 0.72; }
+.field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.field-head label { font-size: 12px; color: var(--muted); font-weight: 800; }
+.locate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--line-strong));
+  border-radius: 999px;
+  color: var(--brand-dark);
+  background: color-mix(in srgb, var(--brand) 10%, var(--panel-solid));
+  font-size: 12px;
+  font-weight: 800;
+  transition: background-color .16s, border-color .16s, color .16s;
+}
+.dark .locate-btn { color: var(--brand); }
+.locate-btn:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 18%, var(--panel-solid));
+}
+.nearby-hint {
+  margin: 10px 0 0;
+  padding: 9px 14px;
+  border-radius: 12px;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(12px);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.nearby-hint.error {
+  color: #ffd0c7;
+  background: rgba(145, 28, 19, 0.65);
+}
 .ideas-panel { grid-template-columns: minmax(140px, 0.8fr) 110px 130px minmax(200px, 1.4fr) 150px; }
 .ideas-panel input::placeholder { color: var(--muted); font-weight: 700; opacity: 0.7; }
 .idea-results { margin-top: 18px; }
@@ -504,6 +542,45 @@ input, select {
 .trip-date { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--brand) 10%, transparent); color: var(--brand-dark); font-size: 13px; font-weight: 800; }
 .dark .trip-date { color: var(--brand); }
 .trip-date input { width: auto; min-height: 28px; padding: 0 6px; border: 0; background: transparent; color: inherit; font: inherit; }
+.origin-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 12px;
+  padding: 10px 10px 10px 0;
+}
+.origin-num {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 2px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--accent);
+  font-size: 12px;
+  font-weight: 900;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.origin-body {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel-solid));
+}
+.origin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.origin-head > div { display: grid; gap: 2px; min-width: 0; }
+.origin-label { color: var(--accent); font-size: 11px; font-weight: 900; }
+.origin-head strong { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.origin-head small { color: var(--muted); font-size: 12px; line-height: 1.45; }
 .spot-card {
   position: relative;
   display: grid;
@@ -583,6 +660,19 @@ input, select {
   background: var(--brand-dark);
   font-weight: 900;
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.25);
+}
+.origin-marker {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--accent);
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
 }
 
 /* 历史档案 */

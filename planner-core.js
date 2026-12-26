@@ -14,6 +14,9 @@
     const TIPS_TEXT_LENGTH = 60;
     const TIPS_ITEM_LIMIT = 4;
     const COST_LIMIT = 100000;
+    const ORIGIN_NAME = '当前位置';
+    const RADIUS_MIN_KM = 1;
+    const RADIUS_MAX_KM = 100;
 
     function forceExtractJSON(rawValue) {
         const rawText = String(rawValue || '');
@@ -154,11 +157,51 @@
         return `${from.name}→${to.name}`;
     }
 
-    // 同一天相邻两站组成一段路，天与天之间不算
-    function travelPairs(spots) {
+    function originLegKey(to) {
+        return `${ORIGIN_NAME}→${to.name}`;
+    }
+
+    function normalizeOrigin(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+        const name = String(value.name || '').trim().slice(0, 80);
+        const address = String(value.address || '').trim().slice(0, 120);
+        const city = String(value.city || '').trim().slice(0, 40);
+        const district = String(value.district || '').trim().slice(0, 40);
+        const adcode = /^\d{6}$/.test(String(value.adcode || '')) ? String(value.adcode) : '';
+        const lat = normalizeCoordinate(value.lat);
+        const lng = normalizeCoordinate(value.lng);
+        const hasCoords = isValidCoordinate({ lat, lng });
+        const radius = Number(value.radiusKm);
+        const radiusKm = Number.isFinite(radius) && radius >= RADIUS_MIN_KM && radius <= RADIUS_MAX_KM ? Math.round(radius) : null;
+        if (!name && !address && !city && !hasCoords) return null;
+        return {
+            name: name || district || city || ORIGIN_NAME,
+            ...(address ? { address } : {}),
+            ...(city ? { city } : {}),
+            ...(district ? { district } : {}),
+            ...(adcode ? { adcode } : {}),
+            ...(hasCoords ? { lat, lng } : {}),
+            ...(radiusKm !== null ? { radiusKm } : {})
+        };
+    }
+
+    // 同一天相邻两站组成一段路，天与天之间不算；有起点坐标时补上“当前位置→第1天首站”
+    function travelPairs(spots, origin) {
         const sorted = sortItinerary(spots).filter(isValidCoordinate);
-        return sorted.slice(1).map((to, index) => ({ from: sorted[index], to })).filter(pair => pair.from.day === pair.to.day)
+        const pairs = sorted.slice(1).map((to, index) => ({ from: sorted[index], to })).filter(pair => pair.from.day === pair.to.day)
             .map(({ from, to }) => ({ key: legKey(from, to), day: to.day, from: { name: from.name, lat: from.lat, lng: from.lng }, to: { name: to.name, lat: to.lat, lng: to.lng } }));
+        const normalizedOrigin = normalizeOrigin(origin);
+        const firstDaySpot = sorted.find(spot => spot.day === '第1天');
+        if (normalizedOrigin && isValidCoordinate(normalizedOrigin) && firstDaySpot) {
+            pairs.unshift({
+                key: originLegKey(firstDaySpot),
+                day: firstDaySpot.day,
+                isOrigin: true,
+                from: { name: ORIGIN_NAME, lat: normalizedOrigin.lat, lng: normalizedOrigin.lng },
+                to: { name: firstDaySpot.name, lat: firstDaySpot.lat, lng: firstDaySpot.lng }
+            });
+        }
+        return pairs;
     }
 
     function formatMinutes(minutes) {
@@ -320,9 +363,33 @@
         return lines;
     }
 
+    function describeOrigin(options) {
+        const origin = normalizeOrigin(options.origin);
+        if (!origin) return null;
+        const label = origin.city && origin.name && !origin.name.includes(origin.city)
+            ? `${origin.city} · ${origin.name}`
+            : (origin.name || origin.city);
+        const coord = isValidCoordinate(origin) ? `（纬度 ${origin.lat.toFixed(4)}，经度 ${origin.lng.toFixed(4)}）` : '';
+        const address = origin.address && origin.address !== label ? `，详细地址：${origin.address}` : '';
+        const radiusKm = origin.radiusKm || Number(options.radiusKm) || 15;
+        return { label, coord, address, radiusKm };
+    }
+
     function buildFullPlanPrompt(options) {
         const { dest, days, preferences } = options;
         const count = (Number(days) || 1) * PERIODS.length;
+        const nearby = describeOrigin(options);
+        if (nearby) {
+            return [
+                `用户当前位于【${nearby.label}】${nearby.coord}${nearby.address}。请以当前位置为起点，围绕周边约 ${nearby.radiusKm} 公里范围内规划 ${days} 天微旅行路线，必须输出完整 ${count} 个景点。`,
+                `偏好：${describePreferences(preferences)}。`,
+                ...describeDates(options),
+                `硬性规则：第1天上午第一站从当前位置出发，距离要近且顺路；所有景点都必须控制在起点周边约 ${nearby.radiusKm} 公里内，不要安排超出范围的远途景点；每天必须且只能包含上午、下午、晚上各 1 个景点；不要重复景点；坐标必须真实；路线顺序要顺路。`,
+                '每个景点必须提供 1 到 3 个同类备选景点放在 alts 数组。',
+                '只能输出严格 JSON 数组，不要 Markdown，不要解释，不要多余文字。',
+                `单项格式：${buildSpotSchema()}`
+            ].join('\n');
+        }
         return [
             `为【${dest}】规划 ${days} 天旅行路线，必须输出完整 ${count} 个景点。`,
             `偏好：${describePreferences(preferences)}。`,
@@ -338,11 +405,15 @@
         const { dest, preferences, existingSpots, missingSlots } = options;
         const missingText = missingSlots.map(slot => `${slot.day}${slot.period}`).join('、');
         const existingText = normalizeItinerary(existingSpots).map(spot => spot.name).join('、');
+        const nearby = describeOrigin(options);
+        const header = nearby
+            ? `以当前位置【${nearby.label}】${nearby.coord}为起点、周边约 ${nearby.radiusKm} 公里范围内补全缺失行程，只补这些时段：${missingText}。`
+            : `为【${dest}】补全缺失行程，只补这些时段：${missingText}。`;
         return [
-            `为【${dest}】补全缺失行程，只补这些时段：${missingText}。`,
+            header,
             `偏好：${describePreferences(preferences)}。`,
             `已有景点：${existingText || '暂无'}。`,
-            '不要重复已有景点；每个缺失时段必须返回 1 个景点；坐标必须真实。',
+            nearby ? `所有补全景点都应位于起点周边约 ${nearby.radiusKm} 公里内，不要重复已有景点；每个缺失时段必须返回 1 个景点；坐标必须真实。` : '不要重复已有景点；每个缺失时段必须返回 1 个景点；坐标必须真实。',
             '只能输出严格 JSON 数组，不要 Markdown，不要解释，不要多余文字。',
             `单项格式：${buildSpotSchema()}`
         ].join('\n');
@@ -350,6 +421,7 @@
 
     const api = {
         PERIODS,
+        ORIGIN_NAME,
         forceExtractJSON,
         normalizeItinerary,
         sortItinerary,
@@ -363,9 +435,11 @@
         normalizeSpotCost,
         normalizeSpotTips,
         normalizeStays,
+        normalizeOrigin,
         estimateBudget,
         distanceKm,
         legKey,
+        originLegKey,
         travelPairs,
         formatMinutes
     };

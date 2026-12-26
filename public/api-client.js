@@ -117,6 +117,7 @@
     spot: input => requestJSON('/api/spot', postOptions(input)),
     legs: input => requestJSON('/api/legs', postOptions(input)),
     weather: input => requestJSON('/api/weather', postOptions(input)),
+    reverseGeocode: input => requestJSON('/api/geocode/reverse', postOptions(input)),
     ideas: input => requestJSON('/api/ideas', postOptions(input)),
     share: trip => requestJSON('/api/share', postOptions({ trip })),
     loadShare: id => requestJSON(`/api/share/${encodeURIComponent(id)}`),
