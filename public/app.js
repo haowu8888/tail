@@ -2,7 +2,19 @@
   'use strict';
 
   const $ = selector => document.querySelector(selector);
-  const state = { trip: null, edit: null, day: '第1天', busy: false, weather: null, draftShown: false };
+  const state = {
+    trip: null,
+    edit: null,
+    metaIndex: null,
+    foodIndex: null,
+    foodItems: [],
+    day: '第1天',
+    busy: false,
+    weather: null,
+    draftShown: false,
+    isSharedView: false,
+    planAbort: null
+  };
   // 本次打开页面已经请求过的路段，失败的不反复请求
   const requestedLegs = new Set();
   const WEATHER_TTL_MS = 30 * 60_000;
@@ -49,14 +61,27 @@
       event.preventDefault();
       generatePlan();
     });
+    $('#refineBar')?.addEventListener('submit', event => {
+      event.preventDefault();
+      refineCurrentTrip();
+    });
+    $('#foodSearchForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      if (state.foodIndex !== null) loadNearbyFood(state.foodIndex, $('#foodKeyword').value.trim());
+    });
+    $('#checklistAddForm')?.addEventListener('submit', event => {
+      event.preventDefault();
+      addChecklistItem();
+    });
     document.querySelectorAll('[data-mode]').forEach(button => {
       button.addEventListener('click', () => setMode(button.dataset.mode));
     });
     document.addEventListener('click', handleDocumentClick);
     $('#editDialog').addEventListener('close', handleDialogClose);
+    $('#metaDialog')?.addEventListener('close', handleMetaClose);
     document.querySelectorAll('dialog').forEach(dialog => {
       dialog.addEventListener('click', event => {
-        if (event.target === dialog) dialog.close();
+        if (event.target === dialog || event.target.closest('[data-close]')) dialog.close();
       });
     });
     document.addEventListener('keydown', event => {
@@ -66,6 +91,9 @@
       if (!state.trip) return;
       const { startDate, ...rest } = state.trip;
       acceptTrip(event.target.value ? { ...rest, startDate: event.target.value } : rest, { quiet: true });
+    });
+    window.addEventListener('xunjing:auth-change', () => {
+      tools.syncHistory();
     });
   }
 
@@ -87,6 +115,12 @@
     generatePlan({ ...base, dest: nearby.dest, days: nearby.days, origin: nearby.origin }, { button: $('#nearbyForm .primary-btn') });
   }
 
+  function cancelPlan() {
+    if (!state.planAbort) return;
+    state.planAbort.abort();
+    state.planAbort = null;
+  }
+
   async function generatePlan(overrideInput = null, options = {}) {
     const input = overrideInput || readPlannerInput();
     if (!input.dest && !input.origin) {
@@ -95,9 +129,12 @@
     }
     if (!Account.ensure('登录后才能生成行程，第一次用请先注册。')) return;
     setBusy(true);
+    const controller = new AbortController();
+    state.planAbort = controller;
     const stopLoading = Loading.start(options.button || $('#plannerForm .primary-btn'), '生成中…');
     $('#planProgress').classList.remove('hidden');
     state.draftShown = false;
+    state.isSharedView = false;
     $('#steps').classList.remove('hidden');
     markSteps([]);
     const startMessage = input.origin
@@ -106,15 +143,48 @@
     setStatus('正在规划', startMessage);
     try {
       markSteps(['plan']);
-      await ApiClient.streamPlan(input, { progress: handleProgress, result: event => acceptTrip(event.trip) });
+      await ApiClient.streamPlan(input, { progress: handleProgress, result: event => acceptTrip(event.trip) }, { signal: controller.signal });
       if (!state.draftShown) $('#workspace').scrollIntoView({ behavior: 'smooth' });
     } catch (err) {
-      const missing = err.details?.missingSlots?.map(slot => `${slot.day}${slot.period}`).join('、');
-      const detail = missing ? `${err.message} 缺失：${missing}` : translateError(err);
-      setStatus('生成失败', detail, true);
+      if (err.code === 'ABORTED' || err.name === 'AbortError') {
+        setStatus('已取消生成', '你可以修改条件后重新规划。');
+      } else {
+        const missing = err.details?.missingSlots?.map(slot => `${slot.day}${slot.period}`).join('、');
+        const detail = missing ? `${err.message} 缺失：${missing}` : translateError(err);
+        setStatus('生成失败', detail, true);
+      }
     } finally {
+      state.planAbort = null;
       stopLoading();
       $('#planProgress').classList.add('hidden');
+      setBusy(false);
+    }
+  }
+
+  // AI 对话式局部微调：只改受影响的天或站
+  async function refineCurrentTrip(presetInstruction = '') {
+    const trip = state.trip;
+    const inputEl = $('#refineInput');
+    const instruction = (presetInstruction || inputEl?.value || '').trim();
+    if (!trip) return;
+    if (!instruction) {
+      inputEl?.focus();
+      return;
+    }
+    if (!Account.ensure('登录后才能使用 AI 微调行程。')) return;
+    setBusy(true);
+    const stopLoading = Loading.start($('#refineBtn'), '微调中…');
+    setStatus('AI 正在微调行程', `按要求调整：「${instruction}」`);
+    try {
+      const { trip: nextTrip, changedCount } = await ApiClient.refine(trip, instruction);
+      if (state.trip?.id !== trip.id) return;
+      if (inputEl) inputEl.value = '';
+      acceptTrip(nextTrip);
+      setStatus('微调完成', changedCount ? `已按要求更新 ${changedCount} 站，未改动景点信息已保留。` : '行程顺序与细节已按要求微调。');
+    } catch (err) {
+      setStatus('微调失败', translateError(err), true);
+    } finally {
+      stopLoading();
       setBusy(false);
     }
   }
@@ -134,7 +204,6 @@
     if (event.step === 'draft' && event.trip) {
       acceptTrip(event.trip, { draft: true });
       setStatus('行程已出，正在补充', event.message || '整理游玩参考和费用');
-      // 初稿一出来就滚到行程区，补充完成后不再打断用户
       if (!state.draftShown) $('#workspace').scrollIntoView({ behavior: 'smooth' });
       state.draftShown = true;
       return;
@@ -144,11 +213,15 @@
     setStatus('正在生成', event.message || '处理中');
   }
 
-  // draft：生成中的初稿，不存档；quiet：补路线、天气、改日期这类小更新，不改状态提示
+  // draft：生成中的初稿，不存档；quiet：补路线、天气、改日期这类小更新，不改状态提示；shared：查看他人分享的行程
   function acceptTrip(trip, options = {}) {
     const updated = model.update(trip);
     if (state.trip?.id !== updated.id) state.day = '第1天';
-    if (!options.draft) TripStorage.saveTrip(updated);
+    if (options.shared !== undefined) state.isSharedView = Boolean(options.shared);
+    if (!options.draft && !options.shared) {
+      TripStorage.saveTrip(updated);
+      tools.saveRemote(updated);
+    }
     state.trip = updated;
     markSteps(['plan', 'validate', 'repair', 'map']);
     renderTrip(updated);
@@ -160,6 +233,14 @@
     }
   }
 
+  function saveSharedToMine() {
+    if (!state.trip) return;
+    const cloned = { ...state.trip, id: String(Date.now()) };
+    state.isSharedView = false;
+    acceptTrip(cloned, { shared: false, quiet: true });
+    setStatus('已保存到我的行程', Account.user ? '已存入本地并同步到云端档案。' : '已存入浏览器历史档案，登录后可跨设备同步。');
+  }
+
   // 增删、替换景点后缺的路段用高德补算
   async function refreshLegs(trip) {
     if (!ApiClient.hasAmapKey()) return;
@@ -169,7 +250,7 @@
     try {
       const { legs } = await ApiClient.legs({ pairs, transport: trip.preferences?.transport, city: trip.dest });
       if (state.trip?.id !== trip.id || !Object.keys(legs).length) return;
-      acceptTrip({ ...state.trip, legs: { ...state.trip.legs, ...legs } }, { quiet: true });
+      acceptTrip({ ...state.trip, legs: { ...state.trip.legs, ...legs } }, { quiet: true, shared: state.isSharedView });
     } catch (err) {
       console.warn('路线查询失败', err);
     }
@@ -189,6 +270,8 @@
   }
 
   function readPlannerInput() {
+    const hotel = ($('#hotelInput')?.value || '').trim();
+    const notes = ($('#notesInput')?.value || '').trim();
     return {
       dest: $('#destInput').value.trim(),
       days: Number($('#daysInput').value),
@@ -197,7 +280,9 @@
         pace: $('#paceInput').value,
         budget: $('#budgetInput').value,
         theme: $('#themeInput').value,
-        transport: $('#transportInput').value
+        transport: $('#transportInput').value,
+        ...(hotel ? { hotel } : {}),
+        ...(notes ? { notes } : {})
       }
     };
   }
@@ -213,6 +298,8 @@
     $('#tripDate').value = trip.startDate || '';
     $('#tripDateLabel').classList.remove('hidden');
     $('#steps').classList.add('hidden');
+    $('#refineBar')?.classList.remove('hidden');
+    $('#saveSharedBtn')?.classList.toggle('hidden', !state.isSharedView);
     renderDayTabs(days);
     $('#timeline').replaceChildren(...days.flatMap(renderDayGroup));
     SourceView.render(trip);
@@ -222,14 +309,26 @@
     syncTripActions();
   }
 
-  // 费用按当前景点实时估算：增删、替换景点后跟着变
+  // 费用按当前景点实时估算：增删、替换或记录实际花费后实时更新
   function renderBudget(trip) {
     const budget = PlannerCore.estimateBudget(trip);
     $('#resultPrice').textContent = budget ? `人均约 ¥${budget.total.toLocaleString('zh-CN')}` : (trip.budget || '费用待核实');
     const parts = budget ? ShareImage.budgetParts(budget) : [];
     if (budget?.unpriced.length) parts.push(`${budget.unpriced.length} 站未估价`);
-    $('#budgetBreakdown').textContent = parts.length ? `${parts.join(' · ')}。AI 估算，仅供参考` : '';
-    $('#budgetBreakdown').classList.toggle('hidden', !parts.length);
+    const checkedCount = trip.spots.filter(spot => spot.checked).length;
+    const actualList = trip.spots.filter(spot => Number.isFinite(spot.actualCost));
+    const companion = [];
+    if (checkedCount) companion.push(`已打卡 ${checkedCount}/${trip.spots.length} 站`);
+    if (actualList.length) {
+      const actualSum = actualList.reduce((sum, spot) => sum + spot.actualCost, 0);
+      companion.push(`实际已记 ¥${actualSum.toLocaleString('zh-CN')}`);
+    }
+    const summaryText = [
+      parts.length ? `${parts.join(' · ')}（AI 估算，仅供参考）` : '',
+      companion.length ? companion.join(' · ') : ''
+    ].filter(Boolean).join(' ｜ ');
+    $('#budgetBreakdown').textContent = summaryText;
+    $('#budgetBreakdown').classList.toggle('hidden', !summaryText);
   }
 
   // 按天分组：每天单独计算里程，不把前一天的终点和后一天的起点连起来；有高德路线时用真实耗时
@@ -303,7 +402,7 @@
     }
     day.entries.forEach(({ spot, index }, order) => {
       if (order) nodes.push(renderLeg(day.entries[order - 1].spot, spot));
-      nodes.push(renderSpotCard(spot, index, order + 1));
+      nodes.push(renderSpotCard(spot, index, order + 1, order, day.entries.length));
     });
     const stay = PlannerCore.normalizeStays(state.trip.stays).find(item => item.day === day.name);
     if (stay && day.entries.length) nodes.push(renderStay(stay));
@@ -363,16 +462,19 @@
     row.className = 'leg-row';
     row.dataset.day = to.day;
     row.style.setProperty('--day-color', MapView.dayColor(to.day));
-    const leg = PlannerCore.isValidCoordinate(from) && PlannerCore.isValidCoordinate(to) ? state.trip.legs?.[PlannerCore.legKey(from, to)] : null;
+    const hasCoords = PlannerCore.isValidCoordinate(from) && PlannerCore.isValidCoordinate(to);
+    const leg = hasCoords ? state.trip.legs?.[PlannerCore.legKey(from, to)] : null;
+    const navHref = hasCoords ? PlannerCore.buildAmapNavUrl(to, from, leg?.mode || 'car') : '';
+    const navHtml = navHref ? `<a class="leg-nav" href="${escapeHTML(navHref)}" target="_blank" rel="noopener" title="用高德地图导航这一段">导航</a>` : '';
     if (!leg) {
-      const km = PlannerCore.isValidCoordinate(from) && PlannerCore.isValidCoordinate(to) ? roundKm(PlannerCore.distanceKm(from, to)) : null;
-      row.innerHTML = `<span class="leg-pill muted">${km === null ? '路线未知' : `直线约 ${km} km`}</span>`;
+      const km = hasCoords ? roundKm(PlannerCore.distanceKm(from, to)) : null;
+      row.innerHTML = `<span class="leg-pill muted">${km === null ? '路线未知' : `直线约 ${km} km`}</span>${navHtml}`;
       return row;
     }
     const [icon, label] = LEG_MODES[leg.mode] || ['➡️', '前往'];
     const parts = [`${label}约 ${formatMinutes(leg.minutes || 1)}`, leg.km ? `${leg.km} km` : '', leg.cost ? `¥${leg.cost}` : ''].filter(Boolean);
     const notes = [leg.summary, leg.taxi ? `打车约 ${formatMinutes(leg.taxi.minutes || 1)}${leg.taxi.cost ? ` ¥${leg.taxi.cost}` : ''}` : ''].filter(Boolean).join(' · ');
-    row.innerHTML = `<span class="leg-pill"><b>${icon}</b>${escapeHTML(parts.join(' · '))}${notes ? `<small>${escapeHTML(notes)}</small>` : ''}</span>`;
+    row.innerHTML = `<span class="leg-pill"><b>${icon}</b>${escapeHTML(parts.join(' · '))}${notes ? `<small>${escapeHTML(notes)}</small>` : ''}</span>${navHtml}`;
     return row;
   }
 
@@ -402,36 +504,55 @@
   function renderQuality(trip) {
     const { quality, completeness } = trip;
     const notices = [];
-    const jumps = quality.longJumps.map(jump => `${jump.from} 到 ${jump.to} 约 ${jump.km}km`).join('；');
+    const jumps = (quality.longJumps || []).map(jump => `${jump.from} 到 ${jump.to} 约 ${jump.km}km`).join('；');
     if (jumps) notices.push(`长距离移动提醒：${jumps}`);
-    if (quality.duplicateNames.length) notices.push(`重复景点：${quality.duplicateNames.join('、')}`);
+    const out = (quality.outOfRadius || []).map(item => `${item.name}（距起点 ${item.km}km）`).join('、');
+    if (out) notices.push(`超出周边范围提醒：${out}，可点「换成」或用 AI 微调替换为更近的景点`);
+    if (quality.duplicateNames?.length) notices.push(`重复景点：${quality.duplicateNames.join('、')}`);
     if (!completeness.isComplete) notices.push(`缺少时段：${completeness.missingSlots.map(slot => `${slot.day}${slot.period}`).join('、')}`);
     $('#qualityNotice').textContent = notices.join('。');
     $('#qualityNotice').classList.toggle('hidden', !notices.length);
   }
 
-  function renderSpotCard(spot, index, order) {
+  function renderSpotCard(spot, index, order, dayPos, dayTotal) {
     const card = document.createElement('article');
-    card.className = 'spot-card';
+    card.className = `spot-card${spot.checked ? ' is-checked' : ''}`;
     card.dataset.index = index;
     card.dataset.day = spot.day;
     card.style.setProperty('--day-color', MapView.dayColor(spot.day));
+    const navHref = PlannerCore.isValidCoordinate(spot) ? PlannerCore.buildAmapNavUrl(spot) : '';
+    const noteBar = renderSpotNote(spot);
+    const canMoveUp = dayPos > 0;
+    const canMoveDown = dayPos < dayTotal - 1;
     card.innerHTML = `
-      <div class="spot-rail"><span class="spot-num">${order}</span></div>
+      <div class="spot-rail"><button class="spot-check-btn" type="button" data-action="toggle-check" data-index="${index}" aria-pressed="${Boolean(spot.checked)}" title="${spot.checked ? '取消打卡' : '点击标记已打卡'}">${spot.checked ? '✓' : order}</button></div>
       <div class="spot-body">
         <div class="spot-meta"><span class="period">${escapeHTML(spot.period)}</span><span>${escapeHTML(spot.time || '')}</span><span>${escapeHTML(spot.icon || '')}</span>${renderCost(spot)}</div>
         <h3>${escapeHTML(spot.name)}</h3>
         <p class="spot-desc">${escapeHTML(spot.desc || '暂无描述')}</p>
+        ${noteBar}
         ${renderAlts(spot.alts || [], index)}
         <div class="spot-actions">
           <button type="button" data-action="poi" data-index="${index}">详情</button>
           <button type="button" data-action="focus" data-index="${index}">定位</button>
+          ${navHref ? `<a class="nav-link" href="${escapeHTML(navHref)}" target="_blank" rel="noopener">导航</a>` : ''}
+          ${ApiClient.hasAmapKey() && PlannerCore.isValidCoordinate(spot) ? `<button type="button" data-action="food" data-index="${index}" title="搜周边 1.2km 内高分餐厅">🍜 找吃的</button>` : ''}
+          <button type="button" data-action="meta" data-index="${index}">记账/改时</button>
+          ${canMoveUp ? `<button type="button" data-action="move-up" data-index="${index}" title="上移一站">↑</button>` : ''}
+          ${canMoveDown ? `<button type="button" data-action="move-down" data-index="${index}" title="下移一站">↓</button>` : ''}
           <button type="button" data-action="edit" data-index="${index}">手动改</button>
           <button type="button" data-action="add" data-index="${index}">加一站</button>
           <button type="button" data-action="delete" data-index="${index}">删除</button>
         </div>
       </div>`;
     return card;
+  }
+
+  function renderSpotNote(spot) {
+    const parts = [];
+    if (Number.isFinite(spot.actualCost)) parts.push(`<b>实花 ¥${spot.actualCost}</b>`);
+    if (spot.note) parts.push(`<span>📝 ${escapeHTML(spot.note)}</span>`);
+    return parts.length ? `<div class="spot-note-bar">${parts.join('')}</div>` : '';
   }
 
   function renderCost(spot) {
@@ -447,6 +568,12 @@
   }
 
   function handleDocumentClick(event) {
+    const chip = event.target.closest('[data-refine-chip]');
+    if (chip && !state.busy) {
+      $('#refineInput').value = chip.dataset.refineChip;
+      refineCurrentTrip(chip.dataset.refineChip);
+      return;
+    }
     const target = event.target.closest('[data-action], [data-example]');
     if (!target) return;
     if (target.dataset.example) {
@@ -461,6 +588,11 @@
       theme: toggleTheme,
       history: tools.openHistory,
       'close-history': tools.closeHistory,
+      'cancel-plan': cancelPlan,
+      'save-shared': saveSharedToMine,
+      checklist: openChecklist,
+      'checklist-toggle': () => toggleChecklistItem(target.dataset.id),
+      'checklist-del': () => deleteChecklistItem(target.dataset.id),
       'export-md': () => tools.exportTrip('md'),
       'export-json': () => tools.exportTrip('json'),
       'export-ics': () => tools.exportTrip('ics'),
@@ -477,16 +609,241 @@
       },
       focus: () => focusSpot(index),
       'focus-origin': focusOrigin,
+      'toggle-check': () => toggleSpotChecked(index),
+      meta: () => openSpotMeta(index),
+      'move-up': () => moveSpot(index, -1),
+      'move-down': () => moveSpot(index, 1),
+      food: () => openNearbyFood(index),
+      'food-add': () => insertFoodSpot(Number(target.dataset.foodIndex)),
       edit: () => openEdit('edit', index),
       add: () => openEdit('add', index),
       delete: () => deleteSpot(index),
       swap: () => quickSwap(index, decodeURIComponent(target.dataset.alt || '')),
-      'optimize-order': sortCurrentTrip,
+      'optimize-order': optimizeCurrentTrip,
       view: () => setView(target.dataset.view),
       day: () => selectDay(target.dataset.day),
       poi: () => SourceView.openDetail(index, Number(target.dataset.photo || 0))
     };
     Promise.resolve().then(() => actions[action]?.()).catch(err => setStatus('操作失败', err.message, true));
+  }
+
+  function toggleSpotChecked(index) {
+    if (!state.trip?.spots[index]) return;
+    const next = !state.trip.spots[index].checked;
+    acceptTrip(model.patchSpot(state.trip, index, { checked: next }), { quiet: true, shared: state.isSharedView });
+  }
+
+  function openSpotMeta(index) {
+    const spot = state.trip?.spots[index];
+    if (!spot) return;
+    state.metaIndex = index;
+    $('#metaTitle').textContent = `${spot.name} · 记账与调整`;
+    const daySelect = $('#metaDay');
+    daySelect.replaceChildren(...Array.from({ length: Math.max(state.trip.days, 1) }, (_, i) => {
+      const label = `第${i + 1}天`;
+      return new Option(label, label);
+    }));
+    daySelect.value = spot.day;
+    $('#metaPeriod').value = spot.period;
+    $('#metaTime').value = /^\d{2}:\d{2}$/.test(spot.time || '') ? spot.time : '';
+    $('#metaActualCost').value = Number.isFinite(spot.actualCost) ? String(spot.actualCost) : '';
+    $('#metaNote').value = spot.note || '';
+    $('#metaDialog').showModal();
+  }
+
+  function handleMetaClose() {
+    if ($('#metaDialog').returnValue !== 'default' || state.metaIndex === null || !state.trip) return;
+    const rawCost = $('#metaActualCost').value.trim();
+    const actualCost = rawCost === '' ? null : Number(rawCost);
+    const patch = {
+      day: $('#metaDay').value,
+      period: $('#metaPeriod').value,
+      time: $('#metaTime').value || state.trip.spots[state.metaIndex].time,
+      actualCost: Number.isFinite(actualCost) && actualCost >= 0 ? Math.round(actualCost) : null,
+      note: $('#metaNote').value.trim()
+    };
+    acceptTrip(model.patchSpot(state.trip, state.metaIndex, patch), { quiet: true, shared: state.isSharedView });
+    state.metaIndex = null;
+    setStatus('已保存修改', '时间、花费与笔记已更新。');
+  }
+
+  function moveSpot(index, delta) {
+    if (!state.trip) return;
+    acceptTrip(model.moveSpot(state.trip, index, delta), { quiet: true, shared: state.isSharedView });
+    setStatus('已调整顺序', '正在按新顺序补算路线。');
+  }
+
+  function optimizeCurrentTrip() {
+    if (!state.trip) return;
+    const beforeKm = state.trip.route?.totalKm || 0;
+    const next = model.optimizeOrder(state.trip);
+    const afterKm = next.route?.totalKm || 0;
+    acceptTrip(next, { quiet: true, shared: state.isSharedView });
+    const diff = Math.round((beforeKm - afterKm) * 10) / 10;
+    setStatus('已完成顺路优化', diff > 0.1 ? `按每天真实坐标重排，直线里程减少约 ${diff} km。` : '当前路线已经比较顺路，已按时段整理。');
+  }
+
+  // 附近找吃的（高德周边搜索，零模型消耗）
+  function openNearbyFood(index) {
+    const spot = state.trip?.spots[index];
+    if (!spot) return;
+    if (!Account.ensure('登录后可以查询景点周边美食。')) return;
+    state.foodIndex = index;
+    state.foodItems = [];
+    $('#foodTitle').textContent = `${spot.name} 附近吃什么`;
+    $('#foodSub').textContent = '基于高德周边 1.2 公里高分餐厅，点“加入行程”无需消耗积分。';
+    $('#foodKeyword').value = '';
+    $('#foodList').replaceChildren();
+    $('#foodDialog').showModal();
+    loadNearbyFood(index, '');
+  }
+
+  async function loadNearbyFood(index, keywords) {
+    const spot = state.trip?.spots[index];
+    if (!spot) return;
+    $('#foodStatus').textContent = '正在搜索周边高分餐厅…';
+    $('#foodList').replaceChildren();
+    try {
+      const { items } = await ApiClient.nearbyFood({ lat: spot.lat, lng: spot.lng, keywords });
+      state.foodItems = items || [];
+      if (!state.foodItems.length) {
+        $('#foodStatus').textContent = '周边 1.2 公里内暂未找到匹配的餐厅，可以换个关键词试试。';
+        return;
+      }
+      $('#foodStatus').textContent = `找到 ${state.foodItems.length} 家附近餐厅：`;
+      $('#foodList').replaceChildren(...state.foodItems.map((item, idx) => renderFoodCard(item, idx)));
+    } catch (err) {
+      $('#foodStatus').textContent = `搜索失败：${err.message}`;
+    }
+  }
+
+  function renderFoodCard(item, idx) {
+    const card = document.createElement('article');
+    const photo = item.photos?.[0]?.url;
+    card.className = `food-card${photo ? '' : ' no-photo'}`;
+    const meta = [
+      item.rating ? `<span class="poi-rating">★ ${escapeHTML(item.rating)}</span>` : '',
+      item.cost ? `<span>人均 ¥${item.cost}</span>` : '',
+      item.distance !== null ? `<span>距 ${item.distance}m</span>` : '',
+      item.category ? `<span>${escapeHTML(item.category)}</span>` : ''
+    ].filter(Boolean).join('');
+    card.innerHTML = `
+      ${photo ? `<img src="${escapeHTML(photo)}" alt="${escapeHTML(item.name)}" loading="lazy" referrerpolicy="no-referrer">` : ''}
+      <div class="food-info">
+        <h4>${escapeHTML(item.name)}</h4>
+        <div class="food-meta">${meta}</div>
+        ${item.address ? `<p class="food-addr">${escapeHTML(item.address)}</p>` : ''}
+        <div class="food-actions">
+          <button class="chip-btn" type="button" data-action="food-add" data-food-index="${idx}">+ 加入行程</button>
+          ${item.href ? `<a class="nav-link" href="${escapeHTML(item.href)}" target="_blank" rel="noopener">高德详情</a>` : ''}
+        </div>
+      </div>`;
+    return card;
+  }
+
+  function insertFoodSpot(foodIdx) {
+    const item = state.foodItems[foodIdx];
+    if (!item || state.foodIndex === null || !state.trip) return;
+    const spot = {
+      name: item.name,
+      lat: item.lat,
+      lng: item.lng,
+      tag: item.category || '美食',
+      icon: '🍜',
+      desc: [item.rating ? `高德评分 ${item.rating}` : '', item.tags?.slice(0, 2).join('、') || item.address].filter(Boolean).join(' · ').slice(0, 40) || '周边美食',
+      cost: item.cost,
+      costNote: item.cost ? '餐饮人均' : '',
+      located: 'amap',
+      sources: [{
+        id: 'amap',
+        label: 'Amap',
+        status: 'ok',
+        query: item.name,
+        name: item.name,
+        rating: item.rating || '',
+        cost: item.cost ? String(item.cost) : '',
+        href: item.href || '',
+        summary: [item.rating ? `评分 ${item.rating}` : '', item.cost ? `人均 ¥${item.cost}` : '', item.address].filter(Boolean).join(' · '),
+        detail: {
+          name: item.name,
+          rating: item.rating || '',
+          cost: item.cost ? String(item.cost) : '',
+          openTime: item.openTime || '',
+          tel: item.tel || '',
+          address: item.address || '',
+          area: item.area || '',
+          city: item.city || '',
+          category: item.category || '餐饮',
+          tags: item.tags || [],
+          photos: item.photos || []
+        }
+      }]
+    };
+    acceptTrip(model.insertAfter(state.trip, state.foodIndex, spot), { quiet: true, shared: state.isSharedView });
+    $('#foodDialog').close();
+    setStatus('已加入美食站点', `「${item.name}」已插入行程，并自动补算路段。`);
+  }
+
+  // 智能行前清单与预约提醒
+  function openChecklist() {
+    if (!state.trip) return;
+    const items = PlannerCore.buildChecklist(state.trip, state.weather?.data?.casts || []);
+    state.trip = { ...state.trip, checklist: items };
+    renderChecklist(items);
+    $('#checklistDialog').showModal();
+  }
+
+  function renderChecklist(items) {
+    const done = items.filter(item => item.done).length;
+    $('#checklistSub').textContent = `已完成 ${done} / ${items.length} 项（已结合天气与景点预约提醒自动整理）`;
+    const groups = new Map();
+    items.forEach(item => {
+      const cat = item.category || '准备项';
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat).push(item);
+    });
+    $('#checklistBody').innerHTML = [...groups].map(([cat, list]) => `
+      <section class="checklist-group">
+        <h3>${escapeHTML(cat)}</h3>
+        <div class="checklist-items">
+          ${list.map(item => `
+            <label class="checklist-item${item.done ? ' is-done' : ''}">
+              <input type="checkbox" ${item.done ? 'checked' : ''} data-action="checklist-toggle" data-id="${escapeHTML(item.id)}">
+              <span>${escapeHTML(item.text)}</span>
+              ${item.custom ? `<button class="del-item" type="button" data-action="checklist-del" data-id="${escapeHTML(item.id)}" aria-label="删除">×</button>` : ''}
+            </label>`).join('')}
+        </div>
+      </section>`).join('');
+  }
+
+  function saveChecklist(items) {
+    if (!state.trip) return;
+    const next = { ...state.trip, checklist: items };
+    state.trip = next;
+    if (!state.isSharedView) {
+      TripStorage.saveTrip(next);
+      tools.saveRemote(next);
+    }
+    renderChecklist(items);
+  }
+
+  function toggleChecklistItem(id) {
+    if (!state.trip?.checklist) return;
+    saveChecklist(state.trip.checklist.map(item => (item.id === id ? { ...item, done: !item.done } : item)));
+  }
+
+  function deleteChecklistItem(id) {
+    if (!state.trip?.checklist) return;
+    saveChecklist(state.trip.checklist.filter(item => item.id !== id));
+  }
+
+  function addChecklistItem() {
+    const input = $('#checklistNewInput');
+    const text = input.value.trim();
+    if (!text || !state.trip) return;
+    const items = state.trip.checklist || PlannerCore.buildChecklist(state.trip, state.weather?.data?.casts || []);
+    saveChecklist([...items, { id: `custom-${Date.now()}`, category: '自定义', text, done: false, custom: true }]);
+    input.value = '';
   }
 
   function applyExample(value) {
@@ -579,7 +936,7 @@
       const reference = trip.spots[index];
       const { spot } = await ApiClient.spot({ dest: trip.dest, name, near: { lat: reference.lat, lng: reference.lng }, preferences: trip.preferences });
       if (state.trip !== trip) throw new Error('当前行程已切换，请在当前行程中重新操作');
-      acceptTrip(model.replace(trip, { mode, index, name, candidates: [spot] }));
+      acceptTrip(model.replace(trip, { mode, index, name, candidates: [spot] }), { shared: state.isSharedView });
       setStatus('已更新景点', `${name} 已写入行程。`);
     } catch (err) {
       setStatus('替换失败', translateError(err), true);
@@ -590,13 +947,7 @@
 
   function deleteSpot(index) {
     if (!state.trip) return;
-    acceptTrip(model.update(state.trip, state.trip.spots.filter((_, itemIndex) => itemIndex !== index)));
-  }
-
-  function sortCurrentTrip() {
-    if (!state.trip) return;
-    acceptTrip(state.trip, { quiet: true });
-    setStatus('已按时间排序', '景点已按当天时段与时间重新排列。');
+    acceptTrip(model.update(state.trip, state.trip.spots.filter((_, itemIndex) => itemIndex !== index)), { shared: state.isSharedView });
   }
 
   function registerServiceWorker() {
@@ -616,7 +967,7 @@
 
   function setBusy(isBusy) {
     state.busy = isBusy;
-    document.querySelectorAll('#plannerForm button, [data-example], [data-pick], .spot-actions button, .alt-row button').forEach(button => { button.disabled = isBusy; });
+    document.querySelectorAll('#plannerForm button, #refineBar button, [data-example], [data-pick], .spot-actions button, .alt-row button').forEach(button => { button.disabled = isBusy; });
     NearbyView.setBusy(isBusy);
     syncTripActions();
     $('#plannerForm').setAttribute('aria-busy', String(isBusy));
@@ -625,7 +976,7 @@
 
   function syncTripActions() {
     const disabled = state.busy || !state.trip;
-    document.querySelectorAll('[data-action="share"], [data-action="optimize-order"]').forEach(button => {
+    document.querySelectorAll('[data-action="share"], [data-action="optimize-order"], [data-action="checklist"]').forEach(button => {
       button.disabled = disabled;
     });
   }

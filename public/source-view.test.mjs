@@ -39,7 +39,7 @@ test('unconfigured review sources become official search links and amap shows ra
   assert.equal(pills[0][0].href, 'https://www.xiaohongshu.com/search_result?keyword=' + encodeURIComponent('重庆 洪崖洞'));
   assert.equal(pills[0][1].href, 'https://www.dianping.com/search/keyword/9/0_' + encodeURIComponent('洪崖洞'));
   assert.deepEqual(pills[1].map(pill => pill.text), ['小红书搜一搜', '大众点评搜一搜']);
-  assert.match(notice.textContent, /^未接入数据源：高德地图。高德 Key 可在“模型与数据源配置”中填写/);
+  assert.match(notice.textContent, /^未接入数据源：高德地图。高德 Key 可由管理员在后台管理中配置/);
   assert.equal(notice.classes.has('hidden'), false);
 });
 

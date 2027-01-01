@@ -11,7 +11,7 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 128;
-const ACTION_LABELS = { plan: '生成行程', ideas: '推荐去哪玩', spot: '替换景点', tips: '游玩参考' };
+const ACTION_LABELS = { plan: '生成行程', refine: '微调行程', ideas: '推荐去哪玩', spot: '替换景点', tips: '游玩参考' };
 
 // pass 不为空时（接入 Haowu 通行证）：登录走单点登录，余额在通行证，本地 users.points / point_ledger 只是缓存和本站流水
 function createAccounts({ db, settings, pass = null, now = () => new Date() }) {

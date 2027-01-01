@@ -12,13 +12,13 @@
   <meta name="theme-color" content="#096245">
   <link rel="manifest" href="/manifest.webmanifest">
   <script>try{if(localStorage.getItem('xunjing_theme')==='dark')document.documentElement.classList.add('dark');}catch{}</script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/source-view.css">
   <link rel="stylesheet" href="/responsive.css">
   <link rel="stylesheet" href="/account.css">
   <script src="/analytics.js" defer></script>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';document.head.appendChild(s);"></script>
   <script src="/planner-core.js" defer></script>
   <script src="/api-client.js" defer></script>
   <script src="/loading.js" defer></script>
@@ -117,7 +117,7 @@
         <button class="primary-btn" type="submit">规划附近路线</button>
       </form>
       <p class="nearby-hint hidden" id="nearbyHint" role="status" aria-live="polite"></p>
-      <p class="hero-progress hidden" id="planProgress" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="planProgressText"></span></p>
+      <p class="hero-progress hidden" id="planProgress" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="planProgressText"></span><button class="chip-btn cancel-btn" id="cancelPlanBtn" type="button" data-action="cancel-plan">取消</button></p>
       <form class="planner-panel ideas-panel hidden" id="ideasForm">
         <label class="field">
           <span>从哪出发</span>
@@ -152,6 +152,10 @@
         <label><span>主题</span><select id="themeInput"><option selected>经典地标+在地体验</option><option>美食夜景</option><option>亲子轻松</option><option>自然风光</option><option>博物馆人文</option></select></label>
         <label><span>交通</span><select id="transportInput"><option selected>公共交通优先</option><option>步行少一点</option><option>打车优先</option><option>自驾</option></select></label>
         <label><span>出发日期（可选，看天气）</span><input id="dateInput" type="date"></label>
+      </div>
+      <div class="preference-extra" aria-label="补充偏好">
+        <label><span>已订酒店/住宿点（可选）</span><input id="hotelInput" autocomplete="off" maxlength="80" placeholder="如：解放碑附近、春熙路地铁站"></label>
+        <label><span>补充要求 / 避雷（可选）</span><input id="notesInput" autocomplete="off" maxlength="160" placeholder="如：带5岁娃少爬山、不吃辣、避开已去过的景点"></label>
       </div>
 
       <section class="idea-results hidden" id="ideaResults" aria-live="polite" aria-label="推荐的目的地">
@@ -192,6 +196,8 @@
             <p class="budget-breakdown hidden" id="budgetBreakdown"></p>
           </div>
           <div class="export-actions" aria-label="分享行程">
+            <button class="chip-btn hidden" id="saveSharedBtn" type="button" data-action="save-shared" title="把这份分享行程保存到我的档案">保存到我的行程</button>
+            <button class="chip-btn" type="button" data-action="checklist" title="行前打包与预约清单" disabled>行前清单</button>
             <button class="chip-btn" type="button" data-action="share" title="分享链接、保存长图或导出" disabled>分享 / 导出</button>
           </div>
         </div>
@@ -207,6 +213,17 @@
         </ol>
         <div class="quality-notice hidden" id="qualityNotice" role="status"></div>
         <p class="source-notice hidden" id="sourceNotice"></p>
+        <form class="refine-bar hidden" id="refineBar" aria-label="AI 局部微调行程">
+          <div class="refine-row">
+            <input id="refineInput" autocomplete="off" maxlength="200" placeholder="✨ AI 帮我改一改：如“第2天换轻松点”“晚上多排夜市美食”">
+            <button class="chip-btn refine-submit" id="refineBtn" type="submit">微调</button>
+          </div>
+          <div class="refine-chips">
+            <button type="button" data-refine-chip="把行程整体调轻松一点，减少赶路">轻松一点</button>
+            <button type="button" data-refine-chip="把每天晚上都换成当地特色美食或夜市">晚上吃美食</button>
+            <button type="button" data-refine-chip="把户外景点尽量换成适合雨天的室内场馆">雨天改室内</button>
+          </div>
+        </form>
         <div class="day-tabs hidden" id="dayTabs" role="tablist" aria-label="按天查看"></div>
         <div class="timeline" id="timeline">
           <div class="empty-guide">
@@ -224,7 +241,7 @@
       <section class="map-panel" aria-label="路线地图">
         <div class="map-toolbar">
           <span id="mapHint">生成后在这里查看每天的路线</span>
-          <button class="ghost-btn" type="button" data-action="optimize-order" disabled>按时间排序</button>
+          <button class="ghost-btn" type="button" data-action="optimize-order" disabled title="按每天真实地理坐标重新顺路排序，减少折返">一键顺路优化</button>
         </div>
         <div id="map"></div>
       </section>
@@ -234,7 +251,7 @@
   <div class="drawer-scrim hidden" id="drawerScrim" data-action="close-history"></div>
   <aside class="drawer" id="historyDrawer" aria-hidden="true" aria-label="历史档案" inert>
     <div class="drawer-head">
-      <h2>历史足迹</h2>
+      <div><h2>历史足迹</h2><small class="sync-badge hidden" id="syncBadge">☁️ 已开启云端同步</small></div>
       <button class="icon-btn" type="button" data-action="close-history" aria-label="关闭历史档案">×</button>
     </div>
     <div id="historyList" class="history-list"></div>
@@ -251,6 +268,7 @@
         <button class="icon-btn poi-close" type="button" data-close aria-label="关闭">×</button>
       </div>
       <div class="share-preview"><img id="sharePreview" alt="行程分享图预览"></div>
+      <label class="share-public-toggle"><input id="sharePublicInput" type="checkbox" checked> <span>同时展示到「城市攻略广场」，让更多旅行者参考</span></label>
       <div class="share-actions">
         <button class="primary-btn" type="button" data-share="link">复制链接</button>
         <button class="ghost-btn" type="button" data-share="download">保存图片</button>
@@ -322,6 +340,55 @@
         <button class="primary-btn" id="editConfirm" value="default">确认</button>
       </menu>
     </form>
+  </dialog>
+
+  <dialog id="metaDialog" class="account-dialog" aria-labelledby="metaTitle">
+    <form method="dialog" class="dialog-body" id="metaForm">
+      <div class="account-head">
+        <h2 id="metaTitle">调整时间与打卡记账</h2>
+        <button class="icon-btn" type="button" data-close aria-label="关闭">×</button>
+      </div>
+      <div class="meta-grid">
+        <label class="field"><span>天数</span><select id="metaDay"></select></label>
+        <label class="field"><span>时段</span><select id="metaPeriod"><option>上午</option><option>下午</option><option>晚上</option></select></label>
+        <label class="field"><span>时间</span><input id="metaTime" type="time"></label>
+        <label class="field"><span>实际花费（元）</span><input id="metaActualCost" type="number" min="0" max="100000" step="1" placeholder="留空表示未记"></label>
+      </div>
+      <label class="field"><span>随手笔记 / 订票号 / 感受</span><textarea id="metaNote" rows="3" maxlength="200" placeholder="记录集合时间、门票预约码或打卡感受…"></textarea></label>
+      <menu>
+        <button class="ghost-btn" value="cancel">取消</button>
+        <button class="primary-btn" value="default">保存</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="foodDialog" class="poi-dialog" aria-labelledby="foodTitle">
+    <div class="poi-dialog-body">
+      <div class="poi-head">
+        <div><h2 id="foodTitle">附近美食推荐</h2><p class="poi-sub" id="foodSub"></p></div>
+        <button class="icon-btn poi-close" type="button" data-close aria-label="关闭">×</button>
+      </div>
+      <form class="food-search-row" id="foodSearchForm">
+        <input id="foodKeyword" autocomplete="off" maxlength="30" placeholder="筛选口味，如：火锅、面馆、咖啡（可选）">
+        <button class="chip-btn" type="submit">搜周边</button>
+      </form>
+      <p class="poi-sub" id="foodStatus" role="status"></p>
+      <div class="food-list" id="foodList"></div>
+    </div>
+  </dialog>
+
+  <dialog id="checklistDialog" class="poi-dialog" aria-labelledby="checklistTitle">
+    <div class="poi-dialog-body">
+      <div class="poi-head">
+        <div><h2 id="checklistTitle">行前清单与预约提醒</h2><p class="poi-sub" id="checklistSub">根据天气、天数和景点自动整理，可直接勾选</p></div>
+        <button class="icon-btn poi-close" type="button" data-close aria-label="关闭">×</button>
+      </div>
+      <form class="food-search-row" id="checklistAddForm">
+        <input id="checklistNewInput" autocomplete="off" maxlength="80" placeholder="添加自定义准备项，如：带相机电池、买高铁票">
+        <button class="chip-btn" type="submit">添加</button>
+      </form>
+      <div class="checklist-body" id="checklistBody"></div>
+    </div>
   </dialog>
 </body>
 </html>

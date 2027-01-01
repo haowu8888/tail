@@ -6,6 +6,8 @@
   function create(options) {
     return {
       renderHistory: () => renderHistory(options),
+      syncHistory: () => syncHistory(options),
+      saveRemote: trip => saveRemote(options, trip),
       openHistory: () => openHistory(options),
       closeHistory,
       exportTrip: type => exportTrip(options, type),
@@ -14,7 +16,37 @@
     };
   }
 
+  function isSignedIn() {
+    return Boolean(root.Account?.user);
+  }
+
+  async function syncHistory(options) {
+    const badge = $('#syncBadge');
+    if (badge?.classList) badge.classList.toggle('hidden', !isSignedIn());
+    if (!isSignedIn() || !options.api?.listTrips || !options.storage?.mergeRemote) return;
+    try {
+      const { items } = await options.api.listTrips();
+      const merged = options.storage.mergeRemote(items);
+      // 把本地独有的行程顺便补传一份到云端（最多前 5 条，避免一次性突刺）
+      const remoteIds = new Set((items || []).map(item => item.id));
+      const localOnly = merged.filter(item => !remoteIds.has(item.id)).slice(0, 5);
+      for (const trip of localOnly) {
+        options.api.saveTrip?.(trip).catch(() => {});
+      }
+      renderHistory(options);
+    } catch (err) {
+      console.warn('同步云端行程失败', err);
+    }
+  }
+
+  function saveRemote(options, trip) {
+    if (!isSignedIn() || !options.api?.saveTrip || !trip?.id) return;
+    options.api.saveTrip(trip).catch(err => console.warn('云端保存行程失败', err));
+  }
+
   function renderHistory(options) {
+    const badge = $('#syncBadge');
+    if (badge?.classList) badge.classList.toggle('hidden', !isSignedIn());
     try {
       const items = options.storage.readHistory();
       const list = $('#historyList');
@@ -38,7 +70,9 @@
     const title = document.createElement('h3');
     title.textContent = trip.title;
     const description = document.createElement('p');
-    description.textContent = `${trip.dest} · ${trip.days ? `${trip.days} 天 · ` : ''}${trip.spots.length} 站`;
+    const checkedCount = (trip.spots || []).filter(spot => spot.checked).length;
+    const progress = checkedCount ? ` · 已打卡 ${checkedCount}/${trip.spots.length}` : '';
+    description.textContent = `${trip.dest} · ${trip.days ? `${trip.days} 天 · ` : ''}${trip.spots.length} 站${progress}`;
     const actions = document.createElement('div');
     actions.className = 'spot-actions';
     actions.append(
@@ -56,6 +90,9 @@
     const title = answer.trim();
     if (!title) throw new Error('标题不能为空');
     options.storage.renameTrip(trip.id, title);
+    if (isSignedIn() && options.api?.renameTrip) {
+      options.api.renameTrip(trip.id, title).catch(err => console.warn('云端重命名失败', err));
+    }
     const current = options.getTrip();
     if (current?.id === trip.id) options.onLoad({ ...current, title });
     renderHistory(options);
@@ -63,6 +100,7 @@
 
   function openHistory(options) {
     renderHistory(options);
+    syncHistory(options);
     $('#drawerScrim').classList.remove('hidden');
     $('#historyDrawer').classList.add('open');
     $('#historyDrawer').setAttribute('aria-hidden', 'false');
@@ -92,8 +130,10 @@
     const trip = options.getTrip();
     if (!trip) return;
     const url = new URL(location.pathname, location.origin);
+    const publicInput = $('#sharePublicInput');
+    const isPublic = publicInput && publicInput.type === 'checkbox' ? publicInput.checked : true;
     try {
-      const { id } = await options.api.share(trip);
+      const { id } = await options.api.share(trip, isPublic);
       url.searchParams.set('s', id);
     } catch {
       const bytes = new TextEncoder().encode(JSON.stringify(trip));
@@ -107,10 +147,13 @@
   async function loadSharedTrip(options) {
     const params = new URLSearchParams(location.search);
     const id = params.get('s');
+    const shouldClone = params.get('clone') === '1';
     if (id) {
       try {
-        options.onLoad((await options.api.loadShare(id)).trip);
-        options.setStatus('已载入分享行程', '分享链接里的行程已打开。');
+        const loaded = (await options.api.loadShare(id)).trip;
+        const trip = shouldClone ? { ...loaded, id: String(Date.now()) } : loaded;
+        options.onLoad(trip, { shared: !shouldClone });
+        options.setStatus(shouldClone ? '已复制模板行程' : '已载入分享行程', shouldClone ? '已基于该路线创建你的副本，可自由编辑或微调。' : '分享链接里的行程已打开。');
       } catch (err) {
         options.setStatus('分享链接无效', err.message, true);
       }
@@ -120,7 +163,7 @@
     if (!raw) return;
     try {
       const bytes = Uint8Array.from(atob(raw), char => char.charCodeAt(0));
-      options.onLoad(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+      options.onLoad(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), { shared: true });
       options.setStatus('已载入分享行程', '分享链接里的行程已打开。');
     } catch (err) {
       options.setStatus('分享链接无效', err.message, true);
@@ -149,6 +192,9 @@
 
   function deleteHistory(options, trip) {
     options.storage.deleteTrip(trip.id);
+    if (isSignedIn() && options.api?.deleteTrip) {
+      options.api.deleteTrip(trip.id).catch(err => console.warn('云端删除失败', err));
+    }
     renderHistory(options);
   }
 

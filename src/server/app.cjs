@@ -21,6 +21,10 @@ const { createDestinationIdeas, SCOPES } = require('./destination-ideas.cjs');
 const { createConfiguredProvider } = require('./model-settings.cjs');
 const { httpError, json, errorResponse } = require('./http-errors.cjs');
 const { openDatabase } = require('./db.cjs');
+const { createMetrics } = require('./metrics.cjs');
+const { createTripsStore } = require('./trips-store.cjs');
+const { createNearbyFood } = require('./nearby-food.cjs');
+const { createPlanRefiner } = require('./plan-refine.cjs');
 const { createAccounts } = require('./accounts.cjs');
 const { createSettingsStore } = require('./settings-store.cjs');
 const { createAccountRoutes, unauthorized } = require('./account-routes.cjs');
@@ -41,6 +45,9 @@ const DEFAULT_RADIUS_KM = 15;
 const MIN_RADIUS_KM = 1;
 const MAX_RADIUS_KM = 100;
 const MAX_PREFERENCE_LENGTH = 40;
+const MAX_NOTES_LENGTH = 160;
+const MAX_HOTEL_LENGTH = 80;
+const MAX_INSTRUCTION_LENGTH = 200;
 const MAX_WISH_LENGTH = 100;
 const MAX_IDEA_EXCLUDE = 30;
 const DEFAULT_RATE_LIMIT_MAX = 30;
@@ -60,38 +67,45 @@ const MIME_TYPES = {
 
 function createApp(options = {}) {
     const config = options.config || {};
+    // 不传数据库路径时用内存库（测试）；服务端由 server.cjs 传 data/app.sqlite
+    const db = options.db || openDatabase(options.databasePath);
+    const settings = createSettingsStore({ db });
+    const metrics = createMetrics({ db });
     const provider = createConfiguredProvider({
         config,
+        metrics,
+        getFallbackModel: () => settings.fallbackModel(),
         provider: options.provider || createProvider(config),
         providerFactory: options.providerFactory || (settings => createProvider(settings))
     });
     const fetchImpl = options.fetchImpl || globalThis.fetch;
-    const amap = createAmapClient(config, fetchImpl);
+    const amap = createAmapClient(config, fetchImpl, { metrics });
     const geocode = createGeocode({ amap });
     const sourceEnricher = createSourceEnricher(config, fetchImpl, amap);
     const legPlanner = createLegPlanner({ amap });
     const weather = createWeather({ amap });
-    const buildTrip = createSharedPlans(createPlanService({ config, provider, sourceEnricher, tripGuide: createTripGuide({ provider }), legPlanner, weather, geocode }));
+    const tripGuide = createTripGuide({ provider });
+    const buildTrip = createSharedPlans(createPlanService({ config, provider, sourceEnricher, tripGuide, legPlanner, weather, geocode }));
+    const refineTrip = createPlanRefiner({ provider, sourceEnricher, legPlanner, tripGuide });
     const lookupSpot = createSpotLookup({ provider, sourceEnricher });
+    const nearbyFood = createNearbyFood({ amap });
     const suggestIdeas = createDestinationIdeas({ provider, amap, weather, now: options.now });
-    const shares = createShareStore({ dir: config.dataDir ? path.join(config.dataDir, 'shares') : path.join(DEFAULT_DATA_DIR, 'shares') });
+    const shares = createShareStore({ dir: config.dataDir ? path.join(config.dataDir, 'shares') : path.join(DEFAULT_DATA_DIR, 'shares'), db });
+    const tripsStore = createTripsStore({ db });
     const publicDir = normalizePublicDir(config.publicDir);
     const enforceRateLimit = createRateLimiter(config);
     const listModels = createModelLister({ config, fetchImpl: options.fetchImpl || globalThis.fetch });
     const buildTips = createSpotTips({ config, provider });
-    // 不传数据库路径时用内存库（测试）；服务端由 server.cjs 传 data/app.sqlite
-    const db = options.db || openDatabase(options.databasePath);
-    const settings = createSettingsStore({ db });
     // 三项都配了就改用 Haowu 通行证登录和余额
     const pass = config.passUrl && config.passClientId && config.passClientSecret
         ? createPassClient({ url: config.passUrl, clientId: config.passClientId, clientSecret: config.passClientSecret, fetchImpl: options.passFetchImpl || globalThis.fetch })
         : null;
     const accounts = createAccounts({ db, settings, pass });
-    const accountRoutes = createAccountRoutes({ accounts, config });
-    const adminRoutes = createAdminRoutes({ db, accounts, settings, provider, listModels });
+    const accountRoutes = createAccountRoutes({ accounts, config, tripsStore });
+    const adminRoutes = createAdminRoutes({ db, accounts, settings, provider, listModels, metrics });
     const passRoutes = createPassRoutes({ accounts, pass, config });
     const seoRoutes = createSeoRoutes({ config, shares });
-    const services = { db, provider, buildTrip, buildTips, lookupSpot, suggestIdeas, legPlanner, weather, geocode, shares, settings, accounts, accountRoutes, adminRoutes, passRoutes, seoRoutes, pass };
+    const services = { db, provider, buildTrip, refineTrip, buildTips, lookupSpot, nearbyFood, suggestIdeas, legPlanner, weather, geocode, shares, tripsStore, settings, accounts, accountRoutes, adminRoutes, passRoutes, seoRoutes, pass, metrics };
     const fetch = (request, context = {}) => routeRequest({ request, context, config, services, publicDir, enforceRateLimit });
     function listen(port, callback) {
         return createHttpServer(fetch).listen(port, callback);
@@ -169,10 +183,34 @@ async function routeRequest({ request, context, config, services, publicDir, enf
             if (!dest && !adcode) throw badRequest('目的地不能为空');
             return json(await services.weather.lookup({ dest, adcode, amapKey, signal: request.signal }));
         }
+        if (pathname === '/api/nearby-food' && request.method === 'POST') {
+            enforceRateLimit(request, context, user);
+            const raw = await readJSON(request);
+            const amapKey = requireAmapKey(settings);
+            const lat = Number(raw?.lat);
+            const lng = Number(raw?.lng);
+            if (!PlannerCore.isValidCoordinate({ lat, lng })) throw badRequest('景点坐标无效');
+            const items = await services.nearbyFood.search({
+                lat,
+                lng,
+                radius: raw?.radius,
+                keywords: raw?.keywords,
+                amapKey,
+                signal: request.signal
+            });
+            return json({ items });
+        }
+        if (pathname === '/api/plan/refine' && request.method === 'POST') {
+            enforceRateLimit(request, context, user);
+            const input = { ...validateRefineInput(await readJSON(request)), ...server };
+            const label = `${input.trip.dest} · ${input.instruction.slice(0, 24)}`;
+            return json(await paid('refine', label, () => services.refineTrip(input, { signal: request.signal })));
+        }
         if (pathname === '/api/share' && request.method === 'POST') {
             enforceRateLimit(request, context, user);
             const raw = await readJSON(request);
-            return json({ id: await services.shares.save(raw?.trip) });
+            const isPublic = raw?.isPublic === undefined ? true : Boolean(raw.isPublic);
+            return json({ id: await services.shares.save(raw?.trip, { isPublic }) });
         }
         const isPlan = pathname === '/api/plan' || pathname === '/api/plan/stream';
         if (isPlan && request.method === 'POST') {
@@ -269,6 +307,8 @@ function validatePlanInput(raw) {
     if (!dest) throw badRequest(origin ? '请先定位当前位置或手动输入所在位置' : '目的地不能为空');
     if (!Number.isInteger(days) || days < 1 || days > maxDays) throw badRequest(`天数必须是 1 到 ${maxDays} 的整数`);
     const startDate = validateDate(raw?.startDate);
+    const notes = String(raw?.preferences?.notes || '').trim().slice(0, MAX_NOTES_LENGTH);
+    const hotel = String(raw?.preferences?.hotel || '').trim().slice(0, MAX_HOTEL_LENGTH);
     return {
         dest,
         days,
@@ -278,9 +318,21 @@ function validatePlanInput(raw) {
             pace: clean(raw?.preferences?.pace, '标准'),
             budget: clean(raw?.preferences?.budget, '均衡'),
             theme: clean(raw?.preferences?.theme, '经典地标+在地体验'),
-            transport: clean(raw?.preferences?.transport, '公共交通优先')
+            transport: clean(raw?.preferences?.transport, '公共交通优先'),
+            ...(notes ? { notes } : {}),
+            ...(hotel ? { hotel } : {})
         }
     };
+}
+
+function validateRefineInput(raw) {
+    const trip = raw?.trip;
+    if (!trip || typeof trip !== 'object' || typeof trip.dest !== 'string' || !Array.isArray(trip.spots) || !trip.spots.length) {
+        throw badRequest('需要传入当前完整行程才能微调');
+    }
+    const instruction = String(raw?.instruction || '').trim().slice(0, MAX_INSTRUCTION_LENGTH);
+    if (!instruction) throw badRequest('请填写想怎么调整行程');
+    return { trip, instruction };
 }
 
 function validateOriginInput(raw) {

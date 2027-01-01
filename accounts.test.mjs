@@ -133,7 +133,7 @@ test('settings expose only key tails; config tells the page prices and readiness
   const config = await (await admin.fetch(new Request('http://local.test/api/config'))).json();
   assert.equal(config.modelReady, true);
   assert.equal(config.amap, true);
-  assert.deepEqual(config.pricing, { plan: 1, ideas: 1, spot: 1, tips: 0 });
+  assert.deepEqual(config.pricing, { plan: 1, refine: 1, ideas: 1, spot: 1, tips: 0 });
 });
 
 test('cross-site writes are rejected and proxy IPs are trusted only from private peers', async () => {

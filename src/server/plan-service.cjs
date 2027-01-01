@@ -29,7 +29,7 @@ function createPlanService({ config, provider, sourceEnricher, tripGuide, legPla
         const planInput = { ...input, dest: effectiveDest, ...(resolvedOrigin ? { origin: resolvedOrigin } : {}) };
         const forecast = await lookupWeather({ input: planInput, weather, amapKey, onProgress, signal });
         const report = await generateReport({ input: { ...planInput, weather: weatherLines(forecast, input.startDate, input.days) }, provider, onProgress, signal });
-        const quality = validateQuality(report.validSpots);
+        const quality = validateQuality(report.validSpots, resolvedOrigin);
         signal?.throwIfAborted();
         const trip = buildTripData({ input: planInput, origin: resolvedOrigin, report, quality, adcode: forecast?.adcode || resolvedOrigin?.adcode });
         // 行程先给前端显示，参考、费用和路线随后补上
@@ -37,9 +37,10 @@ function createPlanService({ config, provider, sourceEnricher, tripGuide, legPla
         // 高德查询（之后算路线）和游玩参考/费用整理互不依赖，同时进行
         const [sourcedTrip, guide] = await Promise.all([
             sourceEnricher.enrichTrip(trip, { signal, amapKey }).then(async enriched => {
-                if (!legPlanner || !amapKey) return enriched;
+                const updatedQuality = Core.auditItineraryQuality(enriched.spots, resolvedOrigin);
+                if (!legPlanner || !amapKey) return { ...enriched, quality: updatedQuality };
                 const legs = await legPlanner.planLegs(Core.travelPairs(enriched.spots, resolvedOrigin), { signal, amapKey, transport: input.preferences.transport, city: effectiveDest });
-                return { ...enriched, legs };
+                return { ...enriched, quality: updatedQuality, legs };
             }),
             tripGuide ? tripGuide(trip, { signal, modelConfig: input.modelConfig, preferences: input.preferences }) : null
         ]);
@@ -144,8 +145,8 @@ function normalizeRepairPlan(value) {
     return Core.normalizeItinerary([value]);
 }
 
-function validateQuality(spots) {
-    const quality = Core.auditItineraryQuality(spots);
+function validateQuality(spots, origin = null) {
+    const quality = Core.auditItineraryQuality(spots, origin);
     if (quality.invalidCoordinates.length || quality.duplicateNames.length) {
         throw httpError({
             status: 502,

@@ -37,10 +37,11 @@
       <form class="admin-card gate-card" id="gateForm">
         <h1>管理员登录</h1>
         <p class="muted" id="gateText">后台只有管理员能进。第一个注册的账号就是管理员。</p>
-        <label class="field"><span>邮箱</span><input id="gateEmail" type="email" autocomplete="email" required></label>
-        <label class="field"><span>密码</span><input id="gatePassword" type="password" autocomplete="current-password" required></label>
+        <label class="field local-gate"><span>邮箱</span><input id="gateEmail" type="email" autocomplete="email" required></label>
+        <label class="field local-gate"><span>密码</span><input id="gatePassword" type="password" autocomplete="current-password" required></label>
         <p class="account-message" id="gateMessage" role="status"></p>
-        <button class="primary-btn" type="submit">登录</button>
+        <button class="primary-btn local-gate" type="submit">登录</button>
+        <a class="primary-btn pass-gate hidden" id="gatePassLogin" href="/auth/login?return=%2Fadmin">用 Haowu 通行证登录</a>
       </form>
     </section>
 
@@ -56,6 +57,22 @@
         <div class="panel-head"><h2>概览</h2><button class="chip-btn" type="button" data-admin="reload">刷新</button></div>
         <div class="setup-alerts" id="setupAlerts"></div>
         <div class="stat-grid" id="statGrid"></div>
+        <div class="analytics-grid">
+          <div class="admin-card">
+            <h3>服务健康（近 14 天 AI 与高德调用）</h3>
+            <div class="table-wrap"><table class="admin-table">
+              <thead><tr><th>日期</th><th>服务</th><th class="num">调用</th><th class="num">失败</th><th class="num">错误率</th><th class="num">均耗时</th><th class="num">备用切换</th></tr></thead>
+              <tbody id="metricsRows"></tbody>
+            </table></div>
+          </div>
+          <div class="admin-card">
+            <h3>站点流量与分享趋势（近 14 天）</h3>
+            <div class="table-wrap"><table class="admin-table">
+              <thead><tr><th>日期</th><th class="num">页面访问</th><th class="num">打开分享</th></tr></thead>
+              <tbody id="analyticsRows"></tbody>
+            </table></div>
+          </div>
+        </div>
       </section>
 
       <section class="admin-panel hidden" data-panel="users">
@@ -102,6 +119,20 @@
           </div>
         </form>
 
+        <form class="admin-card settings-card" id="fallbackModelForm">
+          <h3>备用 AI 模型（可选 · 自动降级）</h3>
+          <p class="muted">当主模型遇到超时、429 限流或 5xx 异常时，自动切到备用模型重试一次，提升生成成功率。</p>
+          <label class="field"><span>备用接口地址</span><input id="fallbackApiUrl" type="url" autocomplete="off" placeholder="https://api.example.com/v1/chat/completions"></label>
+          <label class="field"><span>备用模型名称</span><input id="fallbackModelName" autocomplete="off" placeholder="gpt-4o-mini / qwen-plus"></label>
+          <label class="field"><span>备用 API Key</span><input id="fallbackApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="未配置"></label>
+          <p class="account-message" id="fallbackMessage" role="status"></p>
+          <div class="form-actions">
+            <button class="primary-btn" type="submit">保存</button>
+            <button class="ghost-btn" type="button" data-admin="test-fallback">测试连接</button>
+            <button class="ghost-btn" type="button" data-admin="clear-fallback">清除</button>
+          </div>
+        </form>
+
         <form class="admin-card settings-card" id="amapForm">
           <h3>高德 Web 服务 Key</h3>
           <p class="muted">可选。配置后行程显示真实路线、天气、评分和人均；在高德开放平台创建，服务平台选“Web服务”。</p>
@@ -119,6 +150,7 @@
           <div class="pricing-grid">
             <label class="field"><span>注册赠送</span><input name="welcome" type="number" min="0" max="10000" required></label>
             <label class="field"><span>生成行程（每天）</span><input name="plan" type="number" min="0" max="10000" required></label>
+            <label class="field"><span>AI 微调行程</span><input name="refine" type="number" min="0" max="10000" required></label>
             <label class="field"><span>推荐去哪玩</span><input name="ideas" type="number" min="0" max="10000" required></label>
             <label class="field"><span>替换景点</span><input name="spot" type="number" min="0" max="10000" required></label>
             <label class="field"><span>游玩参考</span><input name="tips" type="number" min="0" max="10000" required></label>

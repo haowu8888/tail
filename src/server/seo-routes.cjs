@@ -39,7 +39,7 @@ function createSeoRoutes({ config, shares }) {
 
         if (pathname === '/sitemap.xml') {
             const origin = resolveOrigin(request, config);
-            const savedShares = await shares.list(500);
+            const savedShares = await shares.list(500, { publicOnly: true });
             const now = new Date().toISOString();
             const urls = [
                 { loc: `${origin}/`, lastmod: now, changefreq: 'daily', priority: '1.0' },
@@ -74,7 +74,7 @@ function createSeoRoutes({ config, shares }) {
 
         if (pathname === '/guides') {
             const origin = resolveOrigin(request, config);
-            const savedShares = await shares.list(24);
+            const savedShares = await shares.list(36, { publicOnly: true });
             return htmlResponse(renderGuidesIndex({ origin, savedShares }));
         }
 
@@ -83,7 +83,7 @@ function createSeoRoutes({ config, shares }) {
             const city = safeDecode(guideMatch[1]).trim();
             const origin = resolveOrigin(request, config);
             const guide = CITY_GUIDES.find(item => item.city === city);
-            const savedShares = (await shares.list(200)).filter(item => item.dest === city || item.dest.includes(city));
+            const savedShares = (await shares.list(200, { publicOnly: true })).filter(item => item.dest === city || item.dest.includes(city));
             if (!guide && savedShares.length === 0) {
                 return htmlResponse(renderNotFoundPage({ origin, title: `暂无「${city}」专题攻略`, ctaHref: `/?dest=${encodeURIComponent(city)}`, ctaText: `立即用 AI 生成 ${city} 行程` }), 404);
             }
@@ -159,7 +159,7 @@ function renderGuidesIndex({ origin, savedShares }) {
         url: `${origin}/guides`
     };
     const cityCards = CITY_GUIDES.map(item => `
-      <article class="card guide-card" data-search="${escapeHtml(`${item.city} ${item.theme} ${item.subtitle} ${item.spots.join(' ')}`.toLowerCase())}">
+      <article class="card guide-card" data-days="${item.days}" data-theme="${escapeHtml(item.theme)}" data-search="${escapeHtml(`${item.city} ${item.theme} ${item.subtitle} ${item.spots.join(' ')}`.toLowerCase())}">
         <div class="badge">${item.days} 天 · ${escapeHtml(item.theme)}</div>
         <h2><a href="/guides/${encodeURIComponent(item.city)}">${escapeHtml(item.city)} ${item.days} 日游攻略</a></h2>
         <p class="card-desc">${escapeHtml(item.subtitle)}</p>
@@ -172,15 +172,16 @@ function renderGuidesIndex({ origin, savedShares }) {
 
     const sharedSection = savedShares.length ? `
       <section class="section">
-        <h2>最新公开分享行程</h2>
-        <div class="grid">
+        <h2>社区公开路线广场</h2>
+        <div class="grid" id="sharedGrid">
           ${savedShares.map(item => `
-            <article class="card">
-              <div class="badge">${escapeHtml(item.dest)} · ${item.days} 天 · ${item.spotCount} 站</div>
+            <article class="card guide-card" data-days="${item.days}" data-theme="${escapeHtml(item.theme || '')}" data-search="${escapeHtml(`${item.dest} ${item.title} ${item.theme || ''}`.toLowerCase())}">
+              <div class="badge">${escapeHtml(item.dest)} · ${item.days} 天 · ${item.spotCount} 站${item.theme ? ` · ${escapeHtml(item.theme)}` : ''}</div>
               <h3><a href="/trip/${item.id}">${escapeHtml(item.title)}</a></h3>
               <div class="actions">
-                <a class="btn primary" href="/trip/${item.id}">查看详情</a>
-                <a class="btn ghost" href="/?s=${item.id}">在地图打开</a>
+                <a class="btn primary" href="/?s=${item.id}&clone=1">以此模板定制</a>
+                <a class="btn ghost" href="/trip/${item.id}">查看详情</a>
+                <a class="btn ghost" href="/?s=${item.id}">地图打开</a>
               </div>
             </article>`).join('')}
         </div>
@@ -200,7 +201,23 @@ function renderGuidesIndex({ origin, savedShares }) {
       <section class="section">
         <div class="section-head">
           <h2>热门目的地专题</h2>
-          <input class="filter-input" id="guideFilter" type="search" placeholder="筛选城市、主题或景点（如：重庆、美食）" aria-label="筛选城市攻略">
+          <div class="filter-bar">
+            <input class="filter-input" id="guideFilter" type="search" placeholder="筛选城市、主题或景点（如：重庆、美食）" aria-label="筛选城市攻略">
+            <select class="filter-select" id="daysFilter" aria-label="按天数筛选">
+              <option value="">全部天数</option>
+              <option value="1-2">1～2 天短途</option>
+              <option value="3">3 天经典</option>
+              <option value="4+">4 天及以上</option>
+            </select>
+            <select class="filter-select" id="themeFilter" aria-label="按主题筛选">
+              <option value="">全部主题</option>
+              <option value="美食夜景">美食夜景</option>
+              <option value="自然风光">自然风光</option>
+              <option value="博物馆人文">博物馆人文</option>
+              <option value="经典地标+在地体验">经典地标+在地体验</option>
+              <option value="亲子轻松">亲子轻松</option>
+            </select>
+          </div>
         </div>
         <div class="grid" id="guideGrid">${cityCards}</div>
         <p class="muted hidden" id="guideEmpty">没有匹配的城市攻略，可以直接回首页输入任意城市由 AI 规划。</p>
@@ -209,19 +226,30 @@ function renderGuidesIndex({ origin, savedShares }) {
       <script>
         (function(){
           var input=document.getElementById('guideFilter');
-          var grid=document.getElementById('guideGrid');
+          var daysSel=document.getElementById('daysFilter');
+          var themeSel=document.getElementById('themeFilter');
           var empty=document.getElementById('guideEmpty');
-          if(!input||!grid)return;
-          input.addEventListener('input',function(){
+          if(!input)return;
+          function applyFilter(){
             var q=input.value.trim().toLowerCase();
+            var d=daysSel?daysSel.value:'';
+            var t=themeSel?themeSel.value:'';
             var shown=0;
-            grid.querySelectorAll('.guide-card').forEach(function(card){
-              var hit=!q||(card.getAttribute('data-search')||'').indexOf(q)!==-1;
+            document.querySelectorAll('.guide-card').forEach(function(card){
+              var days=Number(card.getAttribute('data-days'))||0;
+              var theme=card.getAttribute('data-theme')||'';
+              var okText=!q||(card.getAttribute('data-search')||'').indexOf(q)!==-1;
+              var okDays=!d||(d==='1-2'&&days<=2)||(d==='3'&&days===3)||(d==='4+'&&days>=4);
+              var okTheme=!t||theme===t;
+              var hit=okText&&okDays&&okTheme;
               card.style.display=hit?'':'none';
               if(hit)shown++;
             });
             if(empty)empty.classList.toggle('hidden',shown>0);
-          });
+          }
+          input.addEventListener('input',applyFilter);
+          if(daysSel)daysSel.addEventListener('change',applyFilter);
+          if(themeSel)themeSel.addEventListener('change',applyFilter);
         })();
       </script>`
     });
@@ -332,8 +360,9 @@ function renderSharedTripPage({ origin, id, trip }) {
         <h1>${escapeHtml(trip.title || `${dest} ${daysCount} 日游`)}</h1>
         <p>${escapeHtml(description)}</p>
         <div class="actions">
-          <a class="btn primary" href="/?s=${encodeURIComponent(id)}">在交互地图中打开 / 保存长图</a>
-          <a class="btn ghost" href="/?dest=${encodeURIComponent(dest)}&days=${daysCount}">生成我的 ${escapeHtml(dest)} 专属行程</a>
+          <a class="btn primary" href="/?s=${encodeURIComponent(id)}&clone=1">以此模板定制我的行程</a>
+          <a class="btn ghost" href="/?s=${encodeURIComponent(id)}">在交互地图中打开 / 保存长图</a>
+          <a class="btn ghost" href="/?dest=${encodeURIComponent(dest)}&days=${daysCount}">重新规划 ${escapeHtml(dest)}</a>
         </div>
       </header>
       <div class="days">${daysHtml}</div>`
@@ -411,8 +440,10 @@ function layoutHtml({ title, description, canonical, jsonLd, noindex = false, bo
     .btn.ghost:hover{border-color:var(--brand-accent);color:var(--brand-accent)}
     .section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
     .section-head h2{margin:0}
-    .filter-input{width:min(360px,100%);min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:14px}
-    .filter-input:focus{outline:2px solid color-mix(in srgb,var(--brand-accent) 40%,transparent);border-color:var(--brand-accent)}
+    .filter-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    .filter-input{width:min(280px,100%);min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:14px}
+    .filter-select{min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:13px;font-weight:700}
+    .filter-input:focus,.filter-select:focus{outline:2px solid color-mix(in srgb,var(--brand-accent) 40%,transparent);border-color:var(--brand-accent)}
     .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
     .card,.day-card{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:var(--shadow);transition:border-color .16s,transform .16s}
     .card:hover{border-color:color-mix(in srgb,var(--brand-accent) 45%,var(--line));transform:translateY(-2px)}

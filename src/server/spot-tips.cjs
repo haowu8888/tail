@@ -60,15 +60,17 @@ function buildStayPrompt({ dest, preferences, spots, nights }) {
         const day = `第${index + 1}天`;
         return `${day}：${spots.filter(spot => spot.day === day).map(spot => `${spot.period}【${spot.name}】`).join('、')}`;
     });
+    const bookedHotel = preferences?.hotel ? `用户已订/倾向住宿位置：${preferences.hotel}。请优先围绕该区域给出连住建议，或在明显需要换区域时再推荐替代区域。` : '';
     return [
         `为【${dest}】这份行程推荐每晚的住宿区域。预算倾向：${preferences?.budget || '均衡'}。`,
+        bookedHotel,
         ...days,
         `规则：第1天到第${nights}天每晚各推荐 1 个住宿区域（商圈、街道或景区附近，不写具体酒店名）。`,
         '- 区域要靠近当天最后一站或第二天第一站，交通方便；能连住就推荐同一区域，少换酒店。',
         '- reason 不超过 20 个字，说明为什么住这里；price 是每人每晚参考价（人民币整数，两人一间折算）。',
         '只能输出严格 JSON 对象，不要 Markdown，不要解释。',
         '格式：{"stays":[{"day":"第1天","area":"住宿区域","reason":"离第二天首站近","price":200}]}'
-    ].join('\n');
+    ].filter(Boolean).join('\n');
 }
 
 function normalizeStayResult(result, nights) {

@@ -3,7 +3,7 @@
 
   const $ = selector => document.querySelector(selector);
   const TYPE_LABELS = { grant: '赠送', welcome: '赠送', recharge: '充值', consume: '消耗', refund: '退回', adjust: '调整', redeem: '兑换' };
-  const PRICE_LABELS = { plan: '生成行程', ideas: '推荐去哪玩', spot: '替换景点', tips: '游玩参考' };
+  const PRICE_LABELS = { plan: '生成行程', refine: '微调行程', ideas: '推荐去哪玩', spot: '替换景点', tips: '游玩参考' };
   const ADMIN_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3.5v5.5c0 4.6-3 7.9-7 9-4-1.1-7-4.4-7-9V6.5L12 3z"/><path d="M9.5 12l1.8 1.8 3.5-3.8"/></svg>';
   const POINTS_ICON = '<svg class="points-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l1.3 3.2 3.2 1.3-3.2 1.3L12 16.5l-1.3-3.2L7.5 12l3.2-1.3z"/></svg>';
   const state = { user: null, config: null, needsAdmin: false, mode: 'login' };
@@ -40,6 +40,7 @@
   const passLoginUrl = () => `/auth/login?return=${encodeURIComponent(root.location.pathname + root.location.search + root.location.hash)}`;
 
   async function refresh() {
+    const prevId = state.user?.id || null;
     try {
       const data = await api.get('/api/auth/me');
       state.user = data.user;
@@ -48,6 +49,9 @@
       console.warn('读取登录状态失败', error);
     }
     render();
+    if ((state.user?.id || null) !== prevId) {
+      root.dispatchEvent(new CustomEvent('xunjing:auth-change', { detail: { user: state.user } }));
+    }
     return state.user;
   }
 

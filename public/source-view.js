@@ -296,7 +296,7 @@
     if (!notice) return;
     const ids = new Set(spots.flatMap(spot => (spot.sources || []).filter(source => source.status === 'unconfigured').map(source => source.id)));
     const labels = [...ids].map(id => SOURCE_LABELS[id] || id);
-    const hint = ids.has('amap') ? '高德 Key 可在“模型与数据源配置”中填写，' : '';
+    const hint = ids.has('amap') ? '高德 Key 可由管理员在后台管理中配置，' : '';
     const errors = new Set(spots.flatMap(spot => (spot.sources || []).filter(source => source.status === 'error').map(source => source.summary)).filter(Boolean));
     const lines = [labels.length ? `未接入数据源：${labels.join('、')}。${hint}景点信息仅来自 AI 生成。` : '', ...errors];
     notice.textContent = lines.filter(Boolean).join(' ');

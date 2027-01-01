@@ -1,8 +1,9 @@
 (function (root) {
   'use strict';
 
+  // 亮/暗模式统一使用高德瓦片（GCJ-02），暗色模式由 CSS 滤镜实现，避免切到 WGS-84 瓦片导致中国境内坐标偏移
   const LIGHT_TILES = 'https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
-  const DARK_TILES = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+  const DARK_TILES = LIGHT_TILES;
   let map;
   let tileLayer;
   let routeLayers = [];
@@ -139,7 +140,7 @@
   }
 
   function refreshTheme() {
-    if (tileLayer) tileLayer.setUrl(currentTiles());
+    if (tileLayer && tileLayer._url !== currentTiles()) tileLayer.setUrl(currentTiles());
   }
 
   function currentTiles() {

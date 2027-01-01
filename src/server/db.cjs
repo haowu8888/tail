@@ -65,6 +65,44 @@ const SCHEMA = `
         count INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (day, event, path)
     );
+
+    -- 云端行程档案：按账号同步，跨设备可看
+    CREATE TABLE IF NOT EXISTS user_trips (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        trip_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        dest TEXT NOT NULL,
+        days INTEGER NOT NULL DEFAULT 1,
+        trip_json TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT ${NOW},
+        updated_at TEXT NOT NULL DEFAULT ${NOW},
+        PRIMARY KEY (user_id, trip_id)
+    );
+    CREATE INDEX IF NOT EXISTS user_trips_updated ON user_trips(user_id, updated_at DESC);
+
+    -- 分享短链接索引：避免 /sitemap.xml 与 /guides 每次全量扫盘
+    CREATE TABLE IF NOT EXISTS share_index (
+        id TEXT PRIMARY KEY,
+        dest TEXT NOT NULL,
+        title TEXT NOT NULL,
+        days INTEGER NOT NULL DEFAULT 1,
+        spot_count INTEGER NOT NULL DEFAULT 0,
+        theme TEXT NOT NULL DEFAULT '',
+        is_public INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL DEFAULT ${NOW}
+    );
+    CREATE INDEX IF NOT EXISTS share_index_public ON share_index(is_public, updated_at DESC);
+
+    -- AI / 高德服务调用每日指标（次数、失败、耗时、备用模型降级）
+    CREATE TABLE IF NOT EXISTS service_metrics_daily (
+        day TEXT NOT NULL,
+        service TEXT NOT NULL,
+        calls INTEGER NOT NULL DEFAULT 0,
+        errors INTEGER NOT NULL DEFAULT 0,
+        total_ms INTEGER NOT NULL DEFAULT 0,
+        fallbacks INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, service)
+    );
 `;
 
 // file 为空时用内存库（测试），服务端由 server.cjs 传入 data/app.sqlite

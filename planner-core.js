@@ -62,6 +62,8 @@
         }
         return spots.map((spot, index) => {
             const period = normalizePeriod(spot.period);
+            const actualCost = normalizeSpotCost(spot.actualCost);
+            const note = typeof spot.note === 'string' ? spot.note.trim().slice(0, 200) : '';
             return {
                 day: normalizeDay(spot.day),
                 period,
@@ -76,7 +78,11 @@
                 sources: cloneSources(spot.sources),
                 cost: normalizeSpotCost(spot.cost),
                 costNote: String(spot.costNote || '').trim().slice(0, TIPS_TEXT_LENGTH),
-                tips: normalizeSpotTips(spot.tips)
+                tips: normalizeSpotTips(spot.tips),
+                ...(spot.located ? { located: String(spot.located) } : {}),
+                ...(spot.checked ? { checked: true } : {}),
+                ...(actualCost !== null ? { actualCost } : {}),
+                ...(note ? { note } : {})
             };
         });
     }
@@ -273,17 +279,31 @@
         };
     }
 
-    function auditItineraryQuality(spots) {
+    function auditItineraryQuality(spots, origin = null) {
         const normalized = normalizeItinerary(spots);
         const invalidCoordinates = normalized.filter(spot => !isValidCoordinate(spot));
         const duplicateNames = findDuplicateNames(normalized);
         const longJumps = findLongJumps(normalized);
+        const outOfRadius = findOutOfRadius(normalized, origin);
         return {
-            isReliable: invalidCoordinates.length === 0 && duplicateNames.length === 0 && longJumps.length === 0,
+            isReliable: invalidCoordinates.length === 0 && duplicateNames.length === 0 && longJumps.length === 0 && outOfRadius.length === 0,
             invalidCoordinates,
             duplicateNames,
-            longJumps
+            longJumps,
+            outOfRadius
         };
+    }
+
+    function findOutOfRadius(spots, origin) {
+        const start = normalizeOrigin(origin);
+        if (!start || !isValidCoordinate(start) || !start.radiusKm) return [];
+        const limitKm = start.radiusKm * 1.25;
+        return spots.filter(isValidCoordinate).map(spot => ({
+            name: spot.name,
+            day: spot.day,
+            km: roundDistance(distanceKm(start, spot)),
+            radiusKm: start.radiusKm
+        })).filter(item => item.km > limitKm);
     }
 
     function isValidCoordinate(spot) {
@@ -342,12 +362,159 @@
 
     function describePreferences(preferences) {
         const prefs = preferences || {};
-        return [
+        const parts = [
             `旅行节奏：${prefs.pace || '标准'}`,
             `预算倾向：${prefs.budget || '均衡'}`,
             `兴趣主题：${prefs.theme || '经典地标+在地体验'}`,
             `出行方式：${prefs.transport || '公共交通优先'}`
-        ].join('；');
+        ];
+        if (prefs.hotel) parts.push(`已订住宿/酒店区域：${prefs.hotel}（请尽量围绕该区域合理安排首尾顺路）`);
+        if (prefs.notes) parts.push(`特别要求/避雷：${prefs.notes}`);
+        return parts.join('；');
+    }
+
+    // 按天做地理顺路优化（近邻 + 2-opt），保留每天的分组和时段槽位，减少折返绕路
+    function optimizeRouteByDay(spots, origin = null) {
+        const sorted = sortItinerary(spots);
+        const startOrigin = normalizeOrigin(origin);
+        const hasOrigin = Boolean(startOrigin && isValidCoordinate(startOrigin));
+        const dayNames = [...new Set(sorted.map(spot => spot.day))];
+        const result = [];
+        dayNames.forEach(dayName => {
+            const daySpots = sorted.filter(spot => spot.day === dayName);
+            const valid = daySpots.filter(isValidCoordinate);
+            if (valid.length < 3) {
+                result.push(...daySpots);
+                return;
+            }
+            const slots = daySpots.map(spot => ({ period: spot.period, time: spot.time }));
+            const anchor = dayName === '第1天' && hasOrigin ? startOrigin : null;
+            const ordered = optimizeSequence(valid, anchor);
+            const invalid = daySpots.filter(spot => !isValidCoordinate(spot));
+            const combined = [...ordered, ...invalid];
+            combined.forEach((spot, idx) => {
+                result.push({ ...spot, period: slots[idx].period, time: slots[idx].time });
+            });
+        });
+        return result;
+    }
+
+    function optimizeSequence(points, anchor) {
+        const remaining = points.slice();
+        const route = [];
+        let currentIndex = 0;
+        if (anchor) {
+            let bestDist = Infinity;
+            remaining.forEach((pt, idx) => {
+                const d = distanceKm(anchor, pt);
+                if (d < bestDist) { bestDist = d; currentIndex = idx; }
+            });
+        }
+        route.push(remaining.splice(currentIndex, 1)[0]);
+        while (remaining.length) {
+            const last = route[route.length - 1];
+            let bestIdx = 0;
+            let bestDist = Infinity;
+            for (let i = 0; i < remaining.length; i++) {
+                const d = distanceKm(last, remaining[i]);
+                if (d < bestDist) { bestDist = d; bestIdx = i; }
+            }
+            route.push(remaining.splice(bestIdx, 1)[0]);
+        }
+        // 2-opt 局部改善（固定起点，避免把第1站大幅打乱）
+        let improved = true;
+        let passes = 0;
+        while (improved && passes < 10) {
+            improved = false;
+            passes++;
+            for (let i = 1; i < route.length - 1; i++) {
+                for (let j = i + 1; j < route.length; j++) {
+                    const before = segmentLength(route, i - 1, i) + (j + 1 < route.length ? segmentLength(route, j, j + 1) : 0);
+                    const after = distanceKm(route[i - 1], route[j]) + (j + 1 < route.length ? distanceKm(route[i], route[j + 1]) : 0);
+                    if (after + 0.05 < before) {
+                        const reversed = route.slice(i, j + 1).reverse();
+                        route.splice(i, j - i + 1, ...reversed);
+                        improved = true;
+                    }
+                }
+            }
+        }
+        return route;
+    }
+
+    function segmentLength(route, a, b) {
+        return distanceKm(route[a], route[b]);
+    }
+
+    // 生成智能行前打包与预约清单，并与已有勾选/自定义项合并
+    const BOOKING_PATTERN = /故宫|博物院|博物馆|纪念馆|美术馆|兵马俑|长城|迪士尼|环球|乐园|海洋馆|动物园|索道|缆车|游船|演出|预约|抢票|景区/;
+
+    function buildChecklist(trip, weatherCasts = []) {
+        const auto = [];
+        const add = (id, category, text) => {
+            if (!auto.some(item => item.id === id)) auto.push({ id, category, text, done: false });
+        };
+        add('doc-id', '证件与财务', '身份证 / 常用证件与手机充电线');
+        add('gear-power', '随身物品', '充电宝、耳机与轻便双肩包');
+        if (Number(trip?.days) > 1) {
+            add('pack-clothes', '衣物与洗护', `${trip.days} 天换洗衣物与个人洗漱用品`);
+            add('pack-hotel', '行前确认', '核对酒店入住时间与交通票据');
+        }
+        if (trip?.preferences?.transport === '自驾') {
+            add('drive-license', '证件与财务', '驾驶证、行驶证与车载手机支架');
+        }
+        if (trip?.preferences?.theme === '亲子轻松') {
+            add('kids-pack', '随身物品', '儿童常用药、湿巾、保温杯与小零食');
+        }
+        // 天气联动
+        const casts = Array.isArray(weatherCasts) ? weatherCasts : [];
+        const wet = casts.some(c => /雨|雪/.test(`${c.day || ''}${c.night || ''}`));
+        const hot = casts.some(c => Number(c.high) >= 28);
+        const cold = casts.some(c => Number(c.low) <= 8);
+        const swing = casts.some(c => Number.isFinite(Number(c.high)) && Number.isFinite(Number(c.low)) && (Number(c.high) - Number(c.low)) >= 10);
+        if (wet) add('weather-rain', '天气准备', '晴雨伞 / 一次性雨衣与防滑防水鞋（预报有雨雪）');
+        if (hot) add('weather-sun', '天气准备', '防晒霜、墨镜、遮阳帽与便携水杯（气温较高）');
+        if (cold) add('weather-cold', '天气准备', '防风保暖外套 / 围巾（早晚气温较低）');
+        if (swing) add('weather-layer', '天气准备', '可叠穿薄外套（昼夜温差较大）');
+        // 景点预约提醒
+        const spots = Array.isArray(trip?.spots) ? trip.spots : [];
+        spots.forEach(spot => {
+            const hay = `${spot.name || ''} ${spot.tag || ''} ${spot.desc || ''} ${(spot.tips?.tips || []).join(' ')}`;
+            if (BOOKING_PATTERN.test(hay)) {
+                add(`book-${spot.name}`, '提前预约', `提前确认「${spot.name}」门票预约与闭馆日`);
+            }
+        });
+        const existing = Array.isArray(trip?.checklist) ? trip.checklist : [];
+        const existingMap = new Map(existing.map(item => [item.id, item]));
+        const merged = auto.map(item => {
+            const prev = existingMap.get(item.id);
+            return prev ? { ...item, done: Boolean(prev.done) } : item;
+        });
+        const autoIds = new Set(auto.map(item => item.id));
+        existing.forEach(item => {
+            if (item && item.id && !autoIds.has(item.id) && item.custom) {
+                merged.push({ id: String(item.id), category: item.category || '自定义', text: String(item.text || '').slice(0, 80), done: Boolean(item.done), custom: true });
+            }
+        });
+        return merged;
+    }
+
+    function buildAmapNavUrl(to, from = null, mode = 'car') {
+        if (!to || !isValidCoordinate(to)) return '';
+        const modeMap = { walk: 'walk', transit: 'bus', taxi: 'car', drive: 'car', bus: 'bus', car: 'car' };
+        const navMode = modeMap[mode] || 'car';
+        const params = new URLSearchParams({
+            to: `${Number(to.lng).toFixed(6)},${Number(to.lat).toFixed(6)},${String(to.name || '目的地').trim()}`,
+            mode: navMode,
+            policy: '1',
+            src: 'xunjing',
+            coordinate: 'gaode',
+            callnative: '1'
+        });
+        if (from && isValidCoordinate(from)) {
+            params.set('from', `${Number(from.lng).toFixed(6)},${Number(from.lat).toFixed(6)},${String(from.name || '起点').trim()}`);
+        }
+        return `https://uri.amap.com/navigation?${params.toString()}`;
     }
 
     function buildSpotSchema() {
@@ -441,7 +608,10 @@
         legKey,
         originLegKey,
         travelPairs,
-        formatMinutes
+        formatMinutes,
+        optimizeRouteByDay,
+        buildChecklist,
+        buildAmapNavUrl
     };
 
     root.PlannerCore = api;

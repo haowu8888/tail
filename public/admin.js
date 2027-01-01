@@ -7,12 +7,13 @@
   // 首页旧版把模型配置存在浏览器里；后台还没配置时拿来预填
   const LEGACY_MODEL_KEY = 'xunjing_model_settings';
   const LEGACY_SOURCE_KEY = 'xunjing_source_settings';
-  const state = { me: null, tab: 'overview', users: { page: 1, q: '' }, ledger: { page: 1, userId: 0, email: '' }, settings: null, action: null };
+  const state = { me: null, config: null, tab: 'overview', users: { page: 1, q: '' }, ledger: { page: 1, userId: 0, email: '' }, settings: null, action: null };
 
   document.addEventListener('DOMContentLoaded', init);
 
   async function init() {
     bind();
+    state.config = await api.config().catch(() => null);
     const { user } = await api.get('/api/auth/me').catch(() => ({ user: null }));
     if (user?.role === 'admin') return enter(user);
     showGate(user);
@@ -21,7 +22,11 @@
   function showGate(user) {
     $('#adminShell').classList.add('hidden');
     $('#adminGate').classList.remove('hidden');
+    const pass = Boolean(state.config?.pass);
+    document.querySelectorAll('.local-gate').forEach(node => node.classList.toggle('hidden', pass));
+    $('#gatePassLogin')?.classList.toggle('hidden', !pass);
     if (user) $('#gateText').textContent = `当前登录的 ${user.email} 不是管理员，请换管理员账号登录。`;
+    else if (pass) $('#gateText').textContent = '已启用 Haowu 通行证，请使用管理员对应的通行证账号登录。';
   }
 
   function enter(user) {
@@ -52,6 +57,7 @@
       loadUsers();
     });
     $('#modelForm').addEventListener('submit', event => saveSettings(event, 'model', readModelForm, '#modelMessage', '模型配置已保存'));
+    $('#fallbackModelForm')?.addEventListener('submit', event => saveSettings(event, 'fallback-model', readFallbackModelForm, '#fallbackMessage', '备用模型配置已保存'));
     $('#amapForm').addEventListener('submit', event => saveSettings(event, 'amap', () => ({ amapKey: $('#amapKey').value.trim() }), '#amapMessage', '高德 Key 已保存'));
     $('#pricingForm').addEventListener('submit', event => saveSettings(event, 'pricing', readPricingForm, '#pricingMessage', '积分规则已保存'));
     $('#siteForm').addEventListener('submit', event => saveSettings(event, 'site', () => ({ allowRegister: $('#allowRegister').checked }), '#siteMessage', '已保存'));
@@ -92,6 +98,8 @@
       'clear-ledger-filter': () => { state.ledger = { page: 1, userId: 0, email: '' }; loadLedger(); },
       page: () => changePage(target.dataset.list, Number(target.dataset.page)),
       'test-model': testModel,
+      'test-fallback': testFallbackModel,
+      'clear-fallback': clearFallbackModel,
       'fetch-models': fetchModels,
       'clear-amap': clearAmap,
       'close-dialog': () => $('#actionDialog').close()
@@ -101,16 +109,47 @@
 
   // 概览
   async function loadOverview() {
-    const data = await api.get('/api/admin/summary');
+    const [data, analytics] = await Promise.all([
+      api.get('/api/admin/summary'),
+      api.get('/api/admin/analytics').catch(() => ({ dailyTotals: [], metrics: { daily: [] } }))
+    ]);
+    const aiToday = data.metrics?.ai;
+    const amapToday = data.metrics?.amap;
     const stats = [
-      ['用户总数', data.users], ['今日新注册', data.newUsersToday], ['今日生成行程', data.plansToday],
-      ['今日消耗积分', data.consumedToday], ['用户积分余额合计', data.pointsOutstanding]
+      ['用户总数', data.users],
+      ['今日新注册', data.newUsersToday],
+      ['今日生成行程', data.plansToday],
+      ['今日消耗积分', data.consumedToday],
+      ['用户积分余额合计', data.pointsOutstanding],
+      ['今日 AI 调用', aiToday ? `${aiToday.calls} 次（错 ${aiToday.errors}）` : '0 次'],
+      ['AI 平均耗时', aiToday ? `${(aiToday.avgMs / 1000).toFixed(1)}s` : '—'],
+      ['今日高德调用', amapToday ? `${amapToday.calls} 次（错 ${amapToday.errors}）` : '0 次']
     ];
-    $('#statGrid').innerHTML = stats.map(([label, value]) => `<div class="stat-card"><span>${label}</span><b>${Number(value).toLocaleString('zh-CN')}</b></div>`).join('');
+    $('#statGrid').innerHTML = stats.map(([label, value]) => `<div class="stat-card"><span>${label}</span><b>${typeof value === 'number' ? value.toLocaleString('zh-CN') : escapeHTML(value)}</b></div>`).join('');
     const alerts = [];
     if (!data.modelReady) alerts.push(['还没有配置 AI 模型，用户现在没法生成行程。', true]);
     if (!data.amapReady) alerts.push(['还没有配置高德 Key：行程没有真实路线、天气和评分（可选）。', false]);
-    $('#setupAlerts').innerHTML = alerts.map(([text, urgent]) => `<div class="setup-alert${urgent ? ' urgent' : ''}"><span>${text}</span><button class="chip-btn" type="button" data-admin="go-settings">去配置</button></div>`).join('');
+    if (amapToday?.calls >= 4000) alerts.push([`今日高德调用已达 ${amapToday.calls} 次，请注意个人 Key 日额度预警。`, true]);
+    if (aiToday && aiToday.calls >= 5 && aiToday.errorRate >= 30) alerts.push([`今日 AI 失败率偏高（${aiToday.errorRate}%），建议检查模型状态或配置备用模型。`, true]);
+    $('#setupAlerts').innerHTML = alerts.map(([text, urgent]) => `<div class="setup-alert${urgent ? ' urgent' : ''}"><span>${escapeHTML(text)}</span><button class="chip-btn" type="button" data-admin="go-settings">去配置</button></div>`).join('');
+
+    const metricRows = analytics.metrics?.daily || [];
+    $('#metricsRows').innerHTML = metricRows.length ? metricRows.map(row => `<tr>
+      <td data-label="日期">${escapeHTML(row.day)}</td>
+      <td data-label="服务">${row.service === 'ai' ? 'AI 模型' : row.service === 'amap' ? '高德 API' : escapeHTML(row.service)}</td>
+      <td data-label="调用" class="num">${row.calls}</td>
+      <td data-label="失败" class="num ${row.errors ? 'minus' : ''}">${row.errors}</td>
+      <td data-label="错误率" class="num">${row.errorRate}%</td>
+      <td data-label="均耗时" class="num">${row.avgMs} ms</td>
+      <td data-label="备用切换" class="num">${row.fallbacks}</td></tr>`).join('')
+      : '<tr><td colspan="7" class="empty">暂无调用记录</td></tr>';
+
+    const dailyTotals = analytics.dailyTotals || [];
+    $('#analyticsRows').innerHTML = dailyTotals.length ? dailyTotals.map(row => `<tr>
+      <td data-label="日期">${escapeHTML(row.day)}</td>
+      <td data-label="页面访问" class="num"><b>${row.pageviews}</b></td>
+      <td data-label="打开分享" class="num">${row.shares}</td></tr>`).join('')
+      : '<tr><td colspan="3" class="empty">暂无访问统计</td></tr>';
   }
 
   // 用户
@@ -220,6 +259,7 @@
     $('#amapKey').value = '';
     $('#amapKey').placeholder = settings.amap ? `已保存 …${settings.amap.keyTail}，填写新 Key 可替换` : '未配置';
     fillModel(settings.model);
+    fillFallbackModel(settings.fallbackModel);
     for (const [key, value] of Object.entries(settings.pricing)) {
       const input = $(`#pricingForm [name="${key}"]`);
       if (input) input.value = value;
@@ -254,6 +294,45 @@
     }
   }
 
+  function fillFallbackModel(model) {
+    if (!$('#fallbackApiUrl')) return;
+    $('#fallbackApiKey').value = '';
+    if (model) {
+      $('#fallbackApiUrl').value = model.apiUrl;
+      $('#fallbackModelName').value = model.model;
+      $('#fallbackApiKey').placeholder = `已保存 …${model.keyTail}，留空不修改`;
+      return;
+    }
+    $('#fallbackApiUrl').value = '';
+    $('#fallbackModelName').value = '';
+    $('#fallbackApiKey').placeholder = '未配置';
+  }
+
+  function readFallbackModelForm() {
+    return { apiUrl: $('#fallbackApiUrl').value.trim(), model: $('#fallbackModelName').value.trim(), apiKey: $('#fallbackApiKey').value.trim() };
+  }
+
+  async function clearFallbackModel() {
+    const settings = await api.put('/api/admin/settings/fallback-model', { clear: true });
+    state.settings = settings;
+    fillFallbackModel(null);
+    setMessage('#fallbackMessage', '备用模型已清除');
+  }
+
+  async function testFallbackModel() {
+    const button = document.querySelector('[data-admin="test-fallback"]');
+    button.disabled = true;
+    setMessage('#fallbackMessage', '正在测试备用模型连接…');
+    try {
+      await api.post('/api/admin/settings/test-fallback', readFallbackModelForm());
+      setMessage('#fallbackMessage', '连接成功，备用模型可用。');
+    } catch (error) {
+      setMessage('#fallbackMessage', `连接失败：${error.message}`, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function readModelForm() {
     return { apiUrl: $('#modelApiUrl').value.trim(), model: $('#modelName').value.trim(), apiKey: $('#modelApiKey').value.trim() };
   }
@@ -270,6 +349,7 @@
       const settings = await api.put(`/api/admin/settings/${section}`, read());
       state.settings = settings;
       if (section === 'model') fillModel(settings.model);
+      if (section === 'fallback-model') fillFallbackModel(settings.fallbackModel);
       if (section === 'amap') {
         $('#amapKey').value = '';
         $('#amapKey').placeholder = settings.amap ? `已保存 …${settings.amap.keyTail}，填写新 Key 可替换` : '未配置';

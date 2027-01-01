@@ -7,6 +7,7 @@
 .admin-gate { display: grid; place-items: center; min-height: 60vh; }
 .gate-card { display: grid; gap: 12px; width: min(400px, 100%); }
 .gate-card h1 { margin: 0; font-size: 26px; }
+.pass-gate { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; width: 100%; margin-top: 4px; }
 
 .admin-shell { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 28px; align-items: start; }
 .admin-nav { position: sticky; top: 96px; display: grid; gap: 4px; }
@@ -24,11 +25,13 @@
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .stat-card { display: grid; gap: 6px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel-solid); }
 .stat-card span { color: var(--muted); font-size: 12px; font-weight: 800; }
-.stat-card b { font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
+.stat-card b { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .setup-alerts { display: grid; gap: 8px; }
 .setup-alerts:empty { display: none; }
 .setup-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; color: var(--muted); background: var(--surface); font-size: 14px; font-weight: 700; }
 .setup-alert.urgent { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--panel-solid)); }
+.analytics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+.analytics-grid .admin-card { display: grid; gap: 12px; }
 
 .search-row { display: flex; gap: 8px; }
 .search-row input { width: min(260px, 50vw); }
@@ -69,7 +72,7 @@
 .settings-card .muted { margin: -6px 0 0; }
 .form-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .form-actions button { padding: 0 18px; }
-.pricing-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
 .check-row { display: flex; align-items: center; gap: 8px; font-weight: 700; }
 .check-row input { width: 18px; min-height: 18px; accent-color: var(--brand-dark); }
 

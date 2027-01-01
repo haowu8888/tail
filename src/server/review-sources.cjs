@@ -8,8 +8,11 @@ const AMAP_PHOTO_LIMIT = 4;
 const AMAP_TAG_LIMIT = 8;
 // 高德找到的位置离 AI 坐标不超过这个距离才采用，避免同名景点串到别的城市
 const LOCATION_MATCH_KM = 50;
+const POI_CACHE_TTL_MS = 60 * 60_000;
+const POI_CACHE_LIMIT = 500;
 
 function createSourceEnricher(config, fetchImpl = globalThis.fetch, amap = createAmapClient(config, fetchImpl)) {
+    const poiCache = new Map();
 
     async function enrichTrip(trip, options = {}) {
         const spots = await Promise.all(trip.spots.map(spot => enrichSpot(spot, trip.dest, options)));
@@ -64,9 +67,14 @@ function createSourceEnricher(config, fetchImpl = globalThis.fetch, amap = creat
 
         try {
             let poi = null;
-            for (const keywords of amapKeywords(query)) {
-                poi = await searchAmapPoi(keywords, dest, options);
+            const keywordsList = amapKeywords(query);
+            for (const keywords of keywordsList) {
+                poi = await searchAmapPoi(keywords, dest, options, Boolean(dest));
                 if (poi) break;
+            }
+            // 城市边界景区在 citylimit=true 下全为空时，放宽城市限制再查一次最精准的关键词
+            if (!poi && dest && keywordsList.length) {
+                poi = await searchAmapPoi(keywordsList[keywordsList.length - 1], dest, options, false);
             }
             if (!poi) return emptySource('amap', 'Amap', query);
 
@@ -89,9 +97,18 @@ function createSourceEnricher(config, fetchImpl = globalThis.fetch, amap = creat
         }
     }
 
-    async function searchAmapPoi(keywords, dest, options) {
-        const data = await amap.request(amap.poiUrl, { keywords, city: dest, offset: 1, page: 1, extensions: 'all' }, options);
-        return Array.isArray(data.pois) ? data.pois[0] || null : null;
+    async function searchAmapPoi(keywords, dest, options, citylimit = false) {
+        const cacheKey = `${dest || ''}|${citylimit ? '1' : '0'}|${keywords}`;
+        const cached = poiCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) return cached.poi;
+        const params = { keywords, city: dest, offset: 1, page: 1, extensions: 'all', ...(citylimit ? { citylimit: 'true' } : {}) };
+        const data = await amap.request(amap.poiUrl, params, options);
+        const poi = Array.isArray(data.pois) ? data.pois[0] || null : null;
+        if (poi) {
+            if (poiCache.size >= POI_CACHE_LIMIT) poiCache.delete(poiCache.keys().next().value);
+            poiCache.set(cacheKey, { poi, expiresAt: Date.now() + POI_CACHE_TTL_MS });
+        }
+        return poi;
     }
 
     async function lookupJsonSource(query, source, options) {

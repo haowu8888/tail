@@ -733,3 +733,206 @@ menu button, menu .ghost-btn, menu .primary-btn { padding: 0 16px; }
   border-top: 1px solid var(--line);
 }
 .share-extra > span { color: var(--muted); font-size: 12px; font-weight: 800; }
+
+/* 暗色模式：对高德瓦片叠加暗色滤镜，保持 GCJ-02 坐标系 100% 精准不偏移 */
+.dark #map { background: #141c19; }
+.dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.85); }
+
+/* 取消按钮与额外偏好行 */
+.hero-progress .cancel-btn { margin-left: auto; min-height: 28px; padding: 0 10px; font-size: 12px; }
+.preference-extra {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(240px, 1.6fr);
+  gap: 10px;
+  margin-top: 10px;
+}
+.preference-extra label {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.preference-extra input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+}
+@media (max-width: 680px) {
+  .preference-extra { grid-template-columns: 1fr; }
+}
+
+/* AI 局部微调栏 */
+.refine-bar {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--line));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--brand) 5%, var(--surface));
+}
+.refine-row { display: flex; gap: 8px; align-items: center; }
+.refine-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-solid);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.refine-row input:focus { outline: 2px solid color-mix(in srgb, var(--brand) 32%, transparent); border-color: var(--brand); }
+.refine-submit { flex-shrink: 0; min-height: 36px; padding: 0 14px; background: var(--brand); color: #fff; border-color: transparent; }
+.refine-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.refine-chips button {
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-solid);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.refine-chips button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
+
+/* 出行伴侣：打卡、实际花费、随手笔记与导航 */
+.spot-card.is-checked { opacity: 0.78; }
+.spot-card.is-checked h3 { text-decoration: line-through; color: var(--muted); }
+.spot-check-btn {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--day-color);
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform .14s, filter .14s;
+}
+.spot-check-btn:hover { transform: scale(1.08); filter: brightness(1.08); }
+.spot-card.is-checked .spot-check-btn { background: var(--brand); }
+.spot-note-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  font-size: 12px;
+  color: var(--ink);
+}
+.spot-note-bar b { color: var(--accent); font-weight: 800; }
+.spot-actions .nav-link, .leg-nav {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.spot-actions .nav-link:hover, .leg-nav:hover { background: color-mix(in srgb, var(--brand) 12%, transparent); }
+.leg-nav { min-height: 22px; padding: 0 8px; margin-left: 6px; font-size: 11px; border: 1px solid color-mix(in srgb, var(--brand) 28%, transparent); }
+.sync-badge { display: inline-block; margin-top: 2px; color: var(--brand); font-size: 12px; font-weight: 700; }
+
+/* 分享公开开关 */
+.share-public-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.share-public-toggle input { width: 16px; height: 16px; accent-color: var(--brand); }
+
+/* 记账/编辑时间弹窗 */
+.meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+#metaNote {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+/* 附近美食与行前清单弹窗 */
+.food-search-row { display: flex; gap: 8px; margin: 12px 0; }
+.food-search-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.food-list { display: grid; gap: 10px; max-height: 56vh; overflow-y: auto; padding-right: 2px; }
+.food-card {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.food-card.no-photo { grid-template-columns: 1fr; }
+.food-card img { width: 76px; height: 76px; object-fit: cover; border-radius: 10px; background: var(--line); }
+.food-info h4 { margin: 0 0 4px; font-size: 15px; }
+.food-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); font-weight: 700; }
+.food-meta .poi-rating { color: var(--accent); }
+.food-addr { margin: 4px 0 8px; font-size: 12px; color: var(--muted); }
+.food-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.checklist-body { display: grid; gap: 14px; max-height: 56vh; overflow-y: auto; margin-top: 8px; }
+.checklist-group h3 { margin: 0 0 6px; font-size: 13px; color: var(--brand); }
+.checklist-items { display: grid; gap: 6px; }
+.checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  font-size: 13px;
+  cursor: pointer;
+}
+.checklist-item input { width: 16px; height: 16px; accent-color: var(--brand); flex-shrink: 0; }
+.checklist-item.is-done span { text-decoration: line-through; color: var(--muted); }
+.checklist-item .del-item { margin-left: auto; border: 0; background: transparent; color: var(--muted); font-size: 15px; cursor: pointer; }
+.checklist-item .del-item:hover { color: var(--danger); }

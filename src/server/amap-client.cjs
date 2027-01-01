@@ -22,7 +22,7 @@ const AMAP_ERROR_HINTS = {
     10044: '今日调用量已用完'
 };
 
-function createAmapClient(config = {}, fetchImpl = globalThis.fetch) {
+function createAmapClient(config = {}, fetchImpl = globalThis.fetch, { metrics = null } = {}) {
     if (typeof fetchImpl !== 'function') throw new Error('fetch is required');
     const intervalMs = Number(config.amapIntervalMs ?? DEFAULT_AMAP_INTERVAL_MS);
     const base = amapApiBase(config.amapWebUrl);
@@ -36,20 +36,31 @@ function createAmapClient(config = {}, fetchImpl = globalThis.fetch) {
 
     // path 以 / 开头时拼在接口根地址后，否则当作完整地址（景点搜索沿用 AMAP_WEB_URL）
     async function request(path, params, options, attempt = 0) {
-        const data = await schedule(() => {
-            options.signal?.throwIfAborted();
-            const url = new URL(path.startsWith('/') ? base + path : path);
-            Object.entries(params).forEach(([key, value]) => {
-                if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, value);
+        const started = Date.now();
+        let data;
+        try {
+            data = await schedule(() => {
+                options.signal?.throwIfAborted();
+                const url = new URL(path.startsWith('/') ? base + path : path);
+                Object.entries(params).forEach(([key, value]) => {
+                    if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, value);
+                });
+                url.searchParams.set('key', options.amapKey);
+                return fetchJson(url, {}, { fetchImpl, config, signal: options.signal });
             });
-            url.searchParams.set('key', options.amapKey);
-            return fetchJson(url, {}, { fetchImpl, config, signal: options.signal });
-        });
-        if (String(data?.status) === '1') return data;
+        } catch (error) {
+            if (!options.signal?.aborted) metrics?.record({ service: 'amap', ok: false, ms: Date.now() - started });
+            throw error;
+        }
+        if (String(data?.status) === '1') {
+            metrics?.record({ service: 'amap', ok: true, ms: Date.now() - started });
+            return data;
+        }
         if (AMAP_QPS_CODES.has(String(data?.infocode)) && attempt < AMAP_MAX_RETRIES) {
             await wait(AMAP_RETRY_DELAY_MS * (attempt + 1), options.signal);
             return request(path, params, options, attempt + 1);
         }
+        metrics?.record({ service: 'amap', ok: false, ms: Date.now() - started });
         // 高德出错时仍返回 HTTP 200，靠 status / infocode 区分
         throw new Error(describeAmapError(data));
     }

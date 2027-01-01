@@ -3,7 +3,7 @@
   // 后台是否配置了高德 Key，由 /api/config 告知
   let amapReady = false;
   // 这些接口按次扣积分，结束后通知页面刷新余额
-  const PAID = new Set(['/api/plan', '/api/plan/stream', '/api/ideas', '/api/spot', '/api/spot-tips']);
+  const PAID = new Set(['/api/plan', '/api/plan/stream', '/api/plan/refine', '/api/ideas', '/api/spot', '/api/spot-tips']);
 
   function apiError(data, status) {
     const error = new Error(data?.error?.message || `请求失败：${status}`);
@@ -19,6 +19,9 @@
     try {
       response = await fetch(url, options);
     } catch (error) {
+      if (error?.name === 'AbortError' || options?.signal?.aborted) {
+        throw Object.assign(new Error('已取消生成'), { code: 'ABORTED', name: 'AbortError', cause: error });
+      }
       throw Object.assign(new Error('连接不到寻境服务，请检查网络后刷新页面（本机运行时确认 start.cmd 已启动）'), { code: 'SERVER_UNREACHABLE', cause: error });
     } finally {
       if (PAID.has(url)) notify('xunjing:points');
@@ -40,28 +43,42 @@
     return data;
   }
 
-  function postOptions(payload, method = 'POST') {
-    return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) };
+  function postOptions(payload, method = 'POST', signal) {
+    return {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      ...(signal ? { signal } : {})
+    };
   }
 
-  async function streamPlan(input, handlers = {}) {
-    const response = await send('/api/plan/stream', postOptions(input));
+  async function streamPlan(input, handlers = {}, options = {}) {
+    const response = await send('/api/plan/stream', postOptions(input, 'POST', options.signal));
     if (!response.ok) throw apiError(await response.json(), response.status);
     if (!response.body) throw new Error('服务没有返回行程响应流');
     try {
-      await readEvents(response.body, handlers);
+      await readEvents(response.body, handlers, options.signal);
     } finally {
       notify('xunjing:points');
     }
   }
 
-  async function readEvents(body, handlers) {
+  async function readEvents(body, handlers, signal) {
     const reader = body.getReader();
     const decoder = new TextDecoder('utf-8', { fatal: true });
     let buffer = '';
     try {
       while (true) {
-        const { value, done } = await reader.read();
+        let chunk;
+        try {
+          chunk = await reader.read();
+        } catch (error) {
+          if (error?.name === 'AbortError' || signal?.aborted) {
+            throw Object.assign(new Error('已取消生成'), { code: 'ABORTED', name: 'AbortError', cause: error });
+          }
+          throw error;
+        }
+        const { value, done } = chunk;
         if (done) throw new Error('行程响应中断：未收到完整结果，请重试');
         buffer += decoder.decode(value, { stream: true });
         const parsed = consumeEvents(buffer, handlers);
@@ -110,17 +127,25 @@
       return config;
     },
     get: url => requestJSON(url),
-    post: (url, payload = {}) => requestJSON(url, postOptions(payload)),
+    post: (url, payload = {}, signal) => requestJSON(url, postOptions(payload, 'POST', signal)),
     put: (url, payload = {}) => requestJSON(url, postOptions(payload, 'PUT')),
+    patch: (url, payload = {}) => requestJSON(url, postOptions(payload, 'PATCH')),
+    del: url => requestJSON(url, { method: 'DELETE' }),
     plan: input => requestJSON('/api/plan', postOptions(input)),
+    refine: (trip, instruction, signal) => requestJSON('/api/plan/refine', postOptions({ trip, instruction }, 'POST', signal)),
     tips: input => requestJSON('/api/spot-tips', postOptions(input)),
     spot: input => requestJSON('/api/spot', postOptions(input)),
+    nearbyFood: input => requestJSON('/api/nearby-food', postOptions(input)),
     legs: input => requestJSON('/api/legs', postOptions(input)),
     weather: input => requestJSON('/api/weather', postOptions(input)),
     reverseGeocode: input => requestJSON('/api/geocode/reverse', postOptions(input)),
     ideas: input => requestJSON('/api/ideas', postOptions(input)),
-    share: trip => requestJSON('/api/share', postOptions({ trip })),
+    share: (trip, isPublic = true) => requestJSON('/api/share', postOptions({ trip, isPublic })),
     loadShare: id => requestJSON(`/api/share/${encodeURIComponent(id)}`),
+    listTrips: () => requestJSON('/api/me/trips'),
+    saveTrip: trip => requestJSON(`/api/me/trips/${encodeURIComponent(trip.id)}`, postOptions({ trip }, 'PUT')),
+    renameTrip: (id, title) => requestJSON(`/api/me/trips/${encodeURIComponent(id)}`, postOptions({ title }, 'PATCH')),
+    deleteTrip: id => requestJSON(`/api/me/trips/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     hasAmapKey: () => amapReady,
     streamPlan
   };
